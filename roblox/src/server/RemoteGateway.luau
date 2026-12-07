@@ -9,6 +9,7 @@ local Catalog = require(Shared:WaitForChild("Catalog"))
 local Types = require(Shared:WaitForChild("Types"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local ProfileService = require(script.Parent:WaitForChild("ProfileService"))
+local TrainingService = require(script.Parent:WaitForChild("TrainingService"))
 
 type Result = Types.Result
 
@@ -185,6 +186,22 @@ local function requestPlay(player: Player, mode: any, pitchTheme: any): Result
 		profile.pitchTheme = pitchTheme
 		ProfileService.replicate(player)
 	end
+	if mode ~= "training" then
+		return { ok = false, message = "Partidas 1v1 a 5v5 chegam na etapa 4. Teste o Treino Livre!" }
+	end
+	TrainingService.start(player)
+	return { ok = true }
+end
+
+local function leaveMatch(player: Player): Result
+	TrainingService.stop(player)
+	return { ok = true }
+end
+
+local function resetTraining(player: Player): Result
+	if not TrainingService.reset(player) then
+		return { ok = false, message = "Nenhum treino em andamento" }
+	end
 	return { ok = true }
 end
 
@@ -218,6 +235,8 @@ function RemoteGateway.init()
 	guard("ShopAction", shopAction)
 	guard("ClaimMission", claimMission)
 	guard("RequestPlay", requestPlay)
+	guard("LeaveMatch", leaveMatch)
+	guard("ResetTraining", resetTraining)
 	Players.PlayerRemoving:Connect(function(player)
 		hits[player] = nil
 	end)

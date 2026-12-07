@@ -7,6 +7,7 @@ local Client = script.Parent
 local UI = Client:WaitForChild("UI")
 local State = require(Client:WaitForChild("State"))
 local Router = require(Client:WaitForChild("Router"))
+local Controls = require(Client:WaitForChild("Controls"))
 local Layer = require(UI:WaitForChild("Layer"))
 local Screens = UI:WaitForChild("Screens")
 local Pages = UI:WaitForChild("Pages")
@@ -16,6 +17,7 @@ pcall(function()
 end)
 
 State.init()
+Controls.init()
 
 local player = Players.LocalPlayer
 local gui = Instance.new("ScreenGui")
@@ -43,6 +45,7 @@ Router.register("page", PageShell.create({
 	options = require(Pages:WaitForChild("Options")),
 	credits = require(Pages:WaitForChild("Credits")),
 }))
+Router.register("arena", require(Screens:WaitForChild("Arena")).create())
 Router.register("hud", require(Screens:WaitForChild("Hud")).create())
 Router.register("gameover", require(Screens:WaitForChild("GameOver")).create())
 Router.register("playSetup", require(Screens:WaitForChild("PlaySetup")).create())

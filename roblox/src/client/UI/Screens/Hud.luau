@@ -1,6 +1,7 @@
 --!strict
 -- HUD da partida: placar, barra de poder, aviso, banner de gol e contagem regressiva
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local GuiService = game:GetService("GuiService")
 
 local Catalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Catalog"))
 local UI = script.Parent.Parent
@@ -9,6 +10,7 @@ local Layer = require(UI:WaitForChild("Layer"))
 local Client = UI.Parent
 local Router = require(Client:WaitForChild("Router"))
 local State = require(Client:WaitForChild("State"))
+local Controls = require(Client:WaitForChild("Controls"))
 
 local Hud = {}
 
@@ -21,6 +23,22 @@ function Hud.create(): Router.Screen
 	Kit.gradient(bar, { { 0, "#070b12", 0.92 }, { 0.75, "#070b12", 0.65 }, { 1, "#070b12", 0 } }, 180)
 
 	local left = Kit.box({ Position = UDim2.fromOffset(20, 0), Size = UDim2.fromOffset(500, 56), ZIndex = 3, Parent = d })
+	-- Os botões do Roblox (menu, chat) ficam no canto superior esquerdo: o bloco da esquerda
+	-- começa depois deles para não ficar por baixo.
+	local function avoidTopbar()
+		local inset = GuiService.TopbarInset
+		local designFrame = d.Parent :: Frame
+		local scale = layer.scale.Scale
+		if scale <= 0 then
+			return
+		end
+		local designLeft = designFrame.AbsolutePosition.X
+		local needed = (inset.Min.X - designLeft) / scale + 12
+		left.Position = UDim2.fromOffset(math.max(20, needed), 0)
+	end
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(avoidTopbar)
+	layer.scale:GetPropertyChangedSignal("Scale"):Connect(avoidTopbar)
+	task.defer(avoidTopbar)
 	Kit.list(left, "X", 10, "Left", "Center")
 	local badgeP1 = Kit.teamBadge("#2b70f6", 18, { LayoutOrder = 1, Parent = left })
 	local nameP1 = Kit.text({ text = "VOCÊ", size = 15, weight = 700, color = "#f8fafc", auto = "X" }, { LayoutOrder = 2, Size = UDim2.fromOffset(0, 56), Parent = left })
@@ -161,8 +179,14 @@ function Hud.create(): Router.Screen
 		score.Visible = not training
 		timer.Visible = not training
 		trainingLabel.Visible = training
+		-- no treino o bloco da direita fica mais largo (botões com texto maior): o rótulo desliza um pouco
+		center.Position = UDim2.fromOffset(if training then 575 else 640, 0)
 		menuLabel.Text = if training then "Voltar ao menu" else "Menu"
 		resetLabel.Text = if training then "Reiniciar treino" else "Reset"
+		-- a largura dos botões acompanha o texto novo
+		menuBtn.Size = UDim2.fromOffset(math.ceil(Kit.textWidth(menuLabel.Text, 12, 700) + 22), 28)
+		resetBtn.Size = UDim2.fromOffset(math.ceil(Kit.textWidth(resetLabel.Text, 12, 700) + 22), 28)
+		avoidTopbar()
 		passBtn.Visible = State.ui.matchRunning
 		refreshPower()
 	end
@@ -213,15 +237,29 @@ function Hud.create(): Router.Screen
 		Kit.tween(goal, { TextTransparency = 0 }, TweenInfo.new(0.22))
 	end
 
-	passHit.Activated:Connect(function() end)
+	passHit.Activated:Connect(function()
+		Controls.pass()
+	end)
 	fsHit.Activated:Connect(function()
 		Router.toast("No Roblox, use F11 ou o menu do Roblox para tela cheia")
 	end)
 	menuHit.Activated:Connect(function()
+		if mode == "training" then
+			-- leaveTraining(): o treino termina e não fica "partida em andamento"
+			State.call("LeaveMatch")
+			State.ui.matchRunning = false
+		end
 		Router.show("menu")
 	end)
 	resetHit.Activated:Connect(function()
-		task.spawn(runCountdown)
+		if mode == "training" then
+			local res = State.call("ResetTraining")
+			if not res.ok then
+				Router.toast(res.message or "")
+			end
+		else
+			task.spawn(runCountdown)
+		end
 	end)
 	activateHit.Activated:Connect(function()
 		Router.toast("Poderes chegam na etapa 3")
@@ -235,12 +273,22 @@ function Hud.create(): Router.Screen
 			State.ui.matchRunning = true
 			refresh()
 			root.Visible = true
+			local arena = Router.get("arena")
+			if arena then
+				arena.show()
+			end
+			Controls.setActive(mode == "training")
 			if not (typeof(args) == "table" and args.resume) then
 				task.spawn(runCountdown)
 			end
 		end,
 		hide = function()
 			root.Visible = false
+			local arena = Router.get("arena")
+			if arena then
+				arena.hide()
+			end
+			Controls.setActive(false)
 		end,
 		visible = function()
 			return root.Visible

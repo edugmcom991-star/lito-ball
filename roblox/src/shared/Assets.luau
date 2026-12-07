@@ -134,6 +134,14 @@ Assets.CardTiles = {
 	card_kurumi = { deck = { 516, 170, 256, 168 }, shop = { 516, 622, 256, 280 } },
 } :: { [string]: { deck: { number }, shop: { number } } }
 
+-- Campos (drawPitch do original a 2x), 4 blocos de 1000x600 por tema: sup-esq, sup-dir, inf-esq, inf-dir
+Assets.Pitch = {
+	classic = { "rbxassetid://124227183967389", "rbxassetid://102346716536241", "rbxassetid://78475064832368", "rbxassetid://84556920318120" },
+	futsal = { "rbxassetid://126175655729498", "rbxassetid://122750575824115", "rbxassetid://101698163972341", "rbxassetid://115010883510939" },
+	cyber = { "rbxassetid://86877627544931", "rbxassetid://114487162113155", "rbxassetid://117260834866645", "rbxassetid://95739131366543" },
+	jurassic = { "rbxassetid://90197055506070", "rbxassetid://137518758009344", "rbxassetid://92597327155338", "rbxassetid://104722418398068" },
+} :: { [string]: { string } }
+
 -- bg_pages: 4 quadros de 512x288
 Assets.Pages = {
 	default = { 0, 0, 512, 288 },

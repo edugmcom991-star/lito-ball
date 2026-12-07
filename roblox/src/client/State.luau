@@ -58,6 +58,16 @@ function State.claim(tab: string, missionId: string): Types.Result
 	return res
 end
 
+function State.call(name: string): Types.Result
+	local ok, res = pcall(function()
+		return Remotes.fn(name):InvokeServer()
+	end)
+	if not ok or typeof(res) ~= "table" then
+		return { ok = false, message = "Sem conexão com o servidor" }
+	end
+	return res
+end
+
 function State.play(mode: string, pitchTheme: string): Types.Result
 	local ok, res = pcall(function()
 		return Remotes.fn("RequestPlay"):InvokeServer(mode, pitchTheme)

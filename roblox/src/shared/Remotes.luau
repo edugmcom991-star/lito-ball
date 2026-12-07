@@ -11,10 +11,19 @@ Remotes.Functions = {
 	"ShopAction", -- (action: "buy"|"equip"|"unequip", category: string, itemId: string) -> Result
 	"ClaimMission", -- (tab: string, missionId: string) -> Result
 	"RequestPlay", -- (mode: string, pitchTheme: string) -> Result
+	"LeaveMatch", -- () -> Result
+	"ResetTraining", -- () -> Result
 }
 
 Remotes.Events = {
 	"ProfileChanged", -- servidor -> cliente: Profile
+	"SimInput", -- cliente -> servidor: (moveX, moveY, kick, pass)
+	"SimNotice", -- servidor -> cliente: aviso curto (texto)
+}
+
+-- Eventos não confiáveis (podem perder pacotes): estado da simulação ~30x/s
+Remotes.Unreliable = {
+	"SimState", -- servidor -> cliente: { tick, bx, by, bvx, bvy, (x, y, anel) por jogador }
 }
 
 local FOLDER_NAME = "Remotes"
@@ -35,6 +44,11 @@ local function folder(): Folder
 				re.Name = name
 				re.Parent = nf
 			end
+			for _, name in Remotes.Unreliable do
+				local ue = Instance.new("UnreliableRemoteEvent")
+				ue.Name = name
+				ue.Parent = nf
+			end
 			nf.Parent = ReplicatedStorage
 			f = nf
 		end
@@ -49,6 +63,10 @@ end
 
 function Remotes.event(name: string): RemoteEvent
 	return folder():WaitForChild(name) :: RemoteEvent
+end
+
+function Remotes.unreliable(name: string): UnreliableRemoteEvent
+	return folder():WaitForChild(name) :: UnreliableRemoteEvent
 end
 
 function Remotes.init()
