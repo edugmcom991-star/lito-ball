@@ -183,12 +183,65 @@ function Arena.create(): Router.Screen
 	local puzzle = Creatures.puzzle(canvas, 1000, 600, 5, 3)
 	local bee = Creatures.bee(creatureLayer)
 	Kit.new("UIScale", { Scale = 1.5, Parent = bee.root })
+
+	-- artes neon das habilidades (imagens aprovadas pelo eduardo)
+	local function sprite(key: string, w: number, z: number, parent: Instance): ImageLabel
+		local a = Assets.Skills[key]
+		local img = Instance.new("ImageLabel")
+		img.Name = key
+		img.BackgroundTransparency = 1
+		img.Image = a.id
+		img.AnchorPoint = Vector2.new(0.5, 0.5)
+		img.Size = UDim2.fromOffset(w, w * a.h / a.w)
+		img.ZIndex = z
+		img.Visible = false
+		img.Parent = parent
+		return img
+	end
+	-- espelha a imagem (as artes olham para a direita)
+	local function flip(img: ImageLabel, key: string, fx: boolean)
+		local a = Assets.Skills[key]
+		img.ImageRectOffset = Vector2.new(if fx then a.w else 0, 0)
+		img.ImageRectSize = Vector2.new(if fx then -a.w else a.w, a.h)
+	end
+	local beeImg = sprite("abelha", 54, 13, creatureLayer)
+	local beeArc = sprite("abelha_arco", 130, 6, entities)
+	beeArc.AnchorPoint = Vector2.new(0.9, 0.29)
+	local curveImg = sprite("curva_rastro", 230, 6, entities)
+	curveImg.AnchorPoint = Vector2.new(0.93, 0.62)
+	local visionTarget = sprite("visao_alvo", 150, 4, canvas)
+	local visionEyes = sprite("visao_olhos", 460, 4, canvas)
+	visionEyes.Position = UDim2.fromOffset(500, 50)
+	visionEyes.ImageTransparency = 0.25
 	type Extras = { panther: Creatures.Model?, eagle: Creatures.Model?, pistol: Creatures.Pistol?, prevX: number?, prevY: number?, dirX: number, dirY: number }
 	local extras: { Extras } = {}
 	type Anim = { kind: string, model: any, t0: number, dur: number }
 	local anims: { Anim } = {}
 	local function spawnAnim(kind: string, x: number, y: number, dx: number, dy: number)
-		local model: any = if kind == "snake" then Creatures.snake(creatureLayer) else Creatures.pistol(creatureLayer)
+		local model: any
+		if kind == "snake" then
+			-- serpente neon dando o bote: cresce e avança na direção do bote, depois some
+			local img = sprite("serpente_bote", 190, 12, creatureLayer)
+			local left = dx < 0
+			flip(img, "serpente_bote", left)
+			img.Rotation = math.deg(math.atan2(dy, math.abs(dx))) * (if left then -1 else 1)
+			local t0 = os.clock()
+			model = {
+				root = img,
+				step = function(reach: number)
+					local t = os.clock() - t0
+					local s = 0.55 + 0.6 * reach
+					img.Size = UDim2.fromOffset(190 * s, 96 * s)
+					img.Position = UDim2.fromOffset(x + dx * (30 + 50 * reach), y + dy * (30 + 50 * reach) - 10)
+					img.ImageTransparency = math.clamp((t - 0.5) / 0.3, 0, 1)
+				end,
+			}
+			model.root.Visible = true
+			model.step(0)
+			table.insert(anims, { kind = kind, model = model, t0 = os.clock(), dur = 0.8 })
+			return
+		end
+		model = Creatures.pistol(creatureLayer)
 		if kind == "pistol" then
 			Kit.new("UIScale", { Scale = 1.4, Parent = model.root })
 		end
@@ -213,6 +266,9 @@ function Arena.create(): Router.Screen
 		table.clear(extras)
 		puzzle.Visible = false
 		bee.root.Visible = false
+		for _, img in { beeImg, beeArc, curveImg, visionTarget, visionEyes } do
+			img.Visible = false
+		end
 	end
 
 	local snaps: { Snap } = {}
@@ -354,21 +410,36 @@ function Arena.create(): Router.Screen
 		end
 
 		-- abelha: segura a bola por baixo durante o chapéu (e voa em volta dela no corte)
+		local vx, vy = B[4], B[5]
+		local moving = math.abs(vx) + math.abs(vy) > 0.3
+		local heading = if moving then math.deg(math.atan2(vy, vx)) else 0
 		if bmode == 5 then
-			bee.root.Visible = true
-			local vx, vy = B[4], B[5]
-			local heading = if math.abs(vx) + math.abs(vy) > 0.3 then math.deg(math.atan2(vy, vx)) else 0
+			beeImg.Visible = true
 			if elevation > 1 then
-				bee.root.Position = UDim2.fromOffset(bx, by - elevation + 15)
+				-- chapéu: a abelha carrega a bola por baixo e deixa o arco dourado para trás
+				beeImg.Position = UDim2.fromOffset(bx - 4, by - elevation + 16)
+				flip(beeImg, "abelha", vx < 0)
+				beeImg.Rotation = math.sin(os.clock() * 30) * 6
+				beeArc.Visible = moving
+				beeArc.Position = UDim2.fromOffset(bx, by - elevation)
+				beeArc.Rotation = heading
 			else
 				local a = os.clock() * 7
-				bee.root.Position = UDim2.fromOffset(bx + math.cos(a) * 22, by + math.sin(a) * 22)
-				heading = math.deg(a) + 90
+				beeImg.Position = UDim2.fromOffset(bx + math.cos(a) * 26, by + math.sin(a) * 26)
+				flip(beeImg, "abelha", math.sin(a) > 0)
+				beeImg.Rotation = 0
+				beeArc.Visible = false
 			end
-			bee.root.Rotation = heading
-			bee.step(os.clock())
 		else
-			bee.root.Visible = false
+			beeImg.Visible = false
+			beeArc.Visible = false
+		end
+		bee.root.Visible = false
+		-- Curva Impossível: rastro neon azul longo arrastando atrás da bola
+		curveImg.Visible = bmode == 2 and moving
+		if curveImg.Visible then
+			curveImg.Position = UDim2.fromOffset(bx, by)
+			curveImg.Rotation = heading
 		end
 
 		-- animações de evento (tiro da pistola, bote da serpente)
@@ -431,13 +502,17 @@ function Arena.create(): Router.Screen
 				-- Speedster: pantera rosa correndo ao lado
 				if mode == 1 then
 					if not ex.panther then
-						ex.panther = Creatures.panther(creatureLayer)
+						local img = sprite("pantera", 130, 11, creatureLayer)
+						ex.panther = { root = img :: any, step = function() end, parts = {} }
 					end
 					local pm = ex.panther :: Creatures.Model
+					local img = pm.root :: any
+					local left = fx < -0.1
+					flip(img, "pantera", left)
 					pm.root.Visible = true
-					pm.root.Position = UDim2.fromOffset(px - fy * 40 + fx * 6, py + fx * 40 + fy * 6)
-					pm.root.Rotation = ang
-					pm.step(now)
+					pm.root.Position = UDim2.fromOffset(px - fy * 34 - fx * 18, py + fx * 34 + fy * 4 - 6)
+					-- inclina um pouco quando corre para cima/baixo, sem virar de cabeça para baixo
+					pm.root.Rotation = math.clamp(fy * 35, -35, 35) * (if left then -1 else 1)
 				elseif ex.panther then
 					ex.panther.root.Visible = false
 				end
@@ -470,7 +545,17 @@ function Arena.create(): Router.Screen
 				end
 				-- Visão de Campo: só quem usa vê o campo em quebra-cabeça
 				if i == 1 then
-					puzzle.Visible = mode == 3
+					local vis = mode == 3
+					puzzle.Visible = vis
+					visionEyes.Visible = vis
+					visionTarget.Visible = vis
+					if vis then
+						local s = 1 + 0.08 * math.sin(now * 5)
+						visionTarget.Position = UDim2.fromOffset(bx, by)
+						visionTarget.Size = UDim2.fromOffset(150 * s, 106 * s)
+						visionTarget.ImageTransparency = 0.25
+						visionEyes.ImageTransparency = 0.2 + 0.15 * math.sin(now * 2)
+					end
 				end
 			end
 		end

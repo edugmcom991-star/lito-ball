@@ -150,4 +150,17 @@ Assets.Pages = {
 	overlay = { 512, 288, 512, 288 },
 }
 
+-- Artes neon das habilidades (recortes das referências do eduardo, aprovados por ele em 2026-12-07).
+-- w/h = tamanho em pixels da imagem enviada (usado para espelhar com ImageRectSize).
+Assets.Skills = {
+	pantera = { id = "rbxassetid://82419105888887", w = 367, h = 166 },
+	serpente_bote = { id = "rbxassetid://137440920886157", w = 420, h = 212 },
+	curva_rastro = { id = "rbxassetid://140152411607625", w = 588, h = 185 },
+	visao_alvo = { id = "rbxassetid://93847753145235", w = 255, h = 180 },
+	visao_olhos = { id = "rbxassetid://97573219219561", w = 385, h = 117 },
+	abelha = { id = "rbxassetid://72615875720672", w = 148, h = 130 },
+	abelha_bola = { id = "rbxassetid://81845179672110", w = 260, h = 188 },
+	abelha_arco = { id = "rbxassetid://109751985647124", w = 355, h = 173 },
+} :: { [string]: { id: string, w: number, h: number } }
+
 return Assets
