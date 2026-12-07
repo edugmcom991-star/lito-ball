@@ -1471,7 +1471,7 @@ function Powers.apply(w: World, id: string, a: PPlayer): boolean
 	end
 
 	a.powerCooldown = if id == "vision" or id == "curve" or id == "eagle" or id == "sniper" then 0 elseif id == "phantom" then phantomStats(a).cooldown else (CD[id] or 15)
-	if a.isHuman then
+	if a.isHuman and id ~= "phantom" then
 		w.notify(a, FEEDBACK[id] or (Powers.Names[id] .. " ativado"))
 	end
 	if id == "sprint" then

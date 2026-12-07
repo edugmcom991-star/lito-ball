@@ -448,7 +448,54 @@ local function onInput(player: Player, moveX: any, moveY: any, kick: any, pass: 
 	end
 end
 
+-- Só no Studio: ponte de testes para posicionar jogador/bola e conferir cada habilidade
+local function debugHook()
+	local bf = Instance.new("BindableFunction")
+	bf.Name = "TrainingDebug"
+	bf.OnInvoke = function(player: Player, cmd: string, a: any, b: any, c: any, d: any): string
+		local s = sessions[player]
+		if not s then
+			return "sem treino"
+		end
+		local h, ball = s.human, s.ball
+		if cmd == "place" and a and b then
+			h.x, h.y, h.vx, h.vy = a, b, 0, 0
+			if c and d then
+				ball.x, ball.y, ball.vx, ball.vy = c, d, 0, 0
+				ball.dribbleLockTimer, ball.dribbleLockOwner = 0, nil
+				s.world.dummyHasBall = false
+			end
+		elseif cmd == "face" and a and b then
+			h.facingX, h.facingY = a, b
+		elseif cmd == "cool" then
+			h.powerCooldown = 0
+		elseif cmd == "reset" then
+			resetPositions(s)
+			h.powerCooldown = 0
+		elseif cmd == "equip" and typeof(a) == "string" then
+			local profile = ProfileService.get(player)
+			if profile then
+				profile.equippedPower = a
+				ProfileService.replicate(player)
+			end
+		elseif cmd == "input" then
+			-- (moveX, moveY, chute 0/1, extra: 1 = passe, 2 = poder)
+			s.input.moveX, s.input.moveY, s.input.kick = a or 0, b or 0, c == 1
+			if d == 1 then
+				s.input.pass = true
+			elseif d == 2 then
+				s.input.power = true
+			end
+		end
+		return string.format("j=(%.0f,%.0f) bola=(%.0f,%.0f v=%.1f) efeito=%s recarga=%.1f teias=%d", h.x, h.y, ball.x, ball.y, hypot(ball.vx, ball.vy), tostring(h.powerEffect), h.powerCooldown, #s.world.webTraps)
+	end
+	bf.Parent = game:GetService("ServerStorage")
+end
+
 function TrainingService.init()
+	if RunService:IsStudio() then
+		debugHook()
+	end
 	Remotes.event("SimInput").OnServerEvent:Connect(onInput)
 	Players.PlayerRemoving:Connect(TrainingService.stop)
 

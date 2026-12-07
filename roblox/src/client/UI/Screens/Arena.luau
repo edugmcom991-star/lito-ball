@@ -398,7 +398,8 @@ function Arena.create(): Router.Screen
 	end
 
 	-- Celular: joystick à esquerda e botões CHUTE / PASSE / PODER à direita (só em telas de toque)
-	if UserInputService.TouchEnabled then
+	-- no Studio dá para forçar os botões de toque com o atributo LitoForceTouch (para conferir o layout)
+	if UserInputService.TouchEnabled or (RunService:IsStudio() and workspace:GetAttribute("LitoForceTouch") == true) then
 		local pad = Kit.box({ Name = "TouchPad", Size = UDim2.fromScale(1, 1), ZIndex = 30, Parent = d })
 		local base = Kit.fill("#0f172a", 0.55, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(150, 570), Size = UDim2.fromOffset(170, 170), ZIndex = 30, Parent = pad })
 		Kit.corner(base, 999)
