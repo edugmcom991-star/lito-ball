@@ -211,34 +211,149 @@ function Arena.create(): Router.Screen
 	curveImg.AnchorPoint = Vector2.new(0.93, 0.62)
 	local visionTarget = sprite("visao_alvo", 150, 4, canvas)
 	local visionEyes = sprite("visao_olhos", 460, 4, canvas)
-	visionEyes.Position = UDim2.fromOffset(500, 50)
+	visionEyes.Position = UDim2.fromOffset(500, 82)
 	visionEyes.ImageTransparency = 0.25
-	type Extras = { panther: Creatures.Model?, eagle: Creatures.Model?, pistol: Creatures.Pistol?, prevX: number?, prevY: number?, dirX: number, dirY: number }
+	-- radar da Visão: linha que gira em volta da bola
+	local visionSweep = Kit.fill("#f9a8d4", 0.85, { AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.fromOffset(72, 2), ZIndex = 4, Visible = false, Parent = canvas })
+	local visionStart = 0
+	local prevHumanMode = 0
+
+	-- brilho neon: cópia colorida e maior atrás de cada arte, pulsando
+	type Glow = { g: ImageLabel, src: ImageLabel, scale: number }
+	local glows: { Glow } = {}
+	local function addGlow(src: ImageLabel, color: string, scale: number, alpha: number?)
+		local g = src:Clone()
+		g.Name = src.Name .. "_brilho"
+		g.ImageColor3 = Color3.fromHex(color)
+		g.ImageTransparency = 1 - (alpha or 0.45)
+		g.ZIndex = math.max(1, src.ZIndex - 1)
+		g.Parent = src.Parent
+		table.insert(glows, { g = g, src = src, scale = scale })
+	end
+	local function syncGlows(now: number)
+		for i = #glows, 1, -1 do
+			local gl = glows[i]
+			local g, s = gl.g, gl.src
+			if s.Parent == nil then
+				g:Destroy()
+				table.remove(glows, i)
+				continue
+			end
+			g.Visible = s.Visible
+			if s.Visible then
+				g.Position = s.Position
+				g.Rotation = s.Rotation
+				g.AnchorPoint = s.AnchorPoint
+				g.ImageRectOffset = s.ImageRectOffset
+				g.ImageRectSize = s.ImageRectSize
+				local k = gl.scale + 0.05 * math.sin(now * 12)
+				g.Size = UDim2.fromOffset(s.Size.X.Offset * k, s.Size.Y.Offset * k)
+				g.ImageTransparency = math.max(g.ImageTransparency, s.ImageTransparency)
+			end
+		end
+	end
+	addGlow(beeImg, "#facc15", 1.3, 0.5)
+	addGlow(curveImg, "#38bdf8", 1.12, 0.45)
+	addGlow(visionTarget, "#ec4899", 1.18, 0.4)
+
+	-- tremor da tela e clarão colorido nos momentos fortes
+	local shakeT, shakeAmp = 0, 0
+	local function shake(amp: number, dur: number)
+		shakeAmp = math.max(shakeAmp, amp)
+		shakeT = math.max(shakeT, dur)
+	end
+	local flashFrame = Kit.fill("#ffffff", 1, { Size = UDim2.fromScale(1, 1), ZIndex = 20, Visible = false, Parent = canvas })
+	local flashT, flashDur, flashAlpha = 0, 1, 0
+	local function flash(color: string, alpha: number, dur: number)
+		flashFrame.BackgroundColor3 = Color3.fromHex(color)
+		flashAlpha, flashT, flashDur = alpha, dur, dur
+	end
+	local lastFx = os.clock()
+	local function updateScreenFx(now: number)
+		local dt = math.min(0.1, now - lastFx)
+		lastFx = now
+		if shakeT > 0 then
+			shakeT -= dt
+			local a = shakeAmp * math.clamp(shakeT / 0.15, 0, 1)
+			canvas.Position = UDim2.fromOffset(CANVAS_X + (math.random() - 0.5) * 2 * a, (math.random() - 0.5) * 2 * a)
+			if shakeT <= 0 then
+				shakeAmp = 0
+				canvas.Position = UDim2.fromOffset(CANVAS_X, 0)
+			end
+		end
+		if flashT > 0 then
+			flashT -= dt
+			flashFrame.Visible = flashT > 0
+			flashFrame.BackgroundTransparency = 1 - flashAlpha * math.max(0, flashT) / flashDur
+		end
+	end
+	type Extras = { panther: Creatures.Model?, eagle: Creatures.Model?, pistol: Creatures.Pistol?, prevX: number?, prevY: number?, dirX: number, dirY: number, ghosts: { ImageLabel }?, hist: { any }? }
 	local extras: { Extras } = {}
-	type Anim = { kind: string, model: any, t0: number, dur: number }
+	type Anim = { kind: string, model: any, t0: number, dur: number, extra: { Instance }? }
 	local anims: { Anim } = {}
 	local function spawnAnim(kind: string, x: number, y: number, dx: number, dy: number)
 		local model: any
 		if kind == "snake" then
-			-- serpente neon dando o bote: cresce e avança na direção do bote, depois some
-			local img = sprite("serpente_bote", 190, 12, creatureLayer)
+			-- serpente neon: enrola tremendo, dá o bote passando do ponto, deixa fantasmas e chamas roxas
+			local img = sprite("serpente_bote", 200, 12, creatureLayer)
 			local left = dx < 0
 			flip(img, "serpente_bote", left)
-			img.Rotation = math.deg(math.atan2(dy, math.abs(dx))) * (if left then -1 else 1)
+			local baseRot = math.deg(math.atan2(dy, math.abs(dx))) * (if left then -1 else 1)
+			local ghosts: { Instance } = {}
+			for g = 1, 3 do
+				local gi = img:Clone()
+				gi.ImageColor3 = Color3.fromHex("#c084fc")
+				gi.ZIndex = 11
+				gi.Visible = false
+				gi.Parent = creatureLayer
+				ghosts[g] = gi
+			end
+			addGlow(img, "#a855f7", 1.18, 0.5)
 			local t0 = os.clock()
+			local hit = false
+			local angle = math.deg(math.atan2(dy, dx))
+			local function place(target: ImageLabel, t: number, alpha: number)
+				local coil = math.clamp(t / 0.12, 0, 1)
+				local strike = math.clamp((t - 0.12) / 0.18, 0, 1)
+				local ease = 1 - (1 - strike) ^ 3
+				local over = math.sin(strike * math.pi) * 0.18
+				local s = 0.45 + 0.1 * coil + 0.65 * ease + over
+				local reach = 10 + 80 * ease
+				local jitter = if strike == 0 then math.sin(t * 90) * 3 else 0
+				target.Size = UDim2.fromOffset(200 * s, 101 * s)
+				target.Position = UDim2.fromOffset(x + dx * reach + jitter, y + dy * reach - 12)
+				target.Rotation = baseRot + (if strike == 0 then math.sin(t * 60) * 6 else -8 * (1 - ease))
+				target.ImageTransparency = math.max(alpha, math.clamp((t - 0.55) / 0.3, 0, 1))
+			end
 			model = {
 				root = img,
-				step = function(reach: number)
+				step = function()
 					local t = os.clock() - t0
-					local s = 0.55 + 0.6 * reach
-					img.Size = UDim2.fromOffset(190 * s, 96 * s)
-					img.Position = UDim2.fromOffset(x + dx * (30 + 50 * reach), y + dy * (30 + 50 * reach) - 10)
-					img.ImageTransparency = math.clamp((t - 0.5) / 0.3, 0, 1)
+					place(img, t, 0)
+					for g, gi in ghosts do
+						local gl = gi :: ImageLabel
+						gl.Visible = t > 0.12 and t < 0.6
+						place(gl, t - g * 0.035, 0.45 + g * 0.15)
+					end
+					if t > 0.12 and t < 0.42 then
+						for _ = 1, 2 do
+							local d = 10 + 80 * math.random()
+							Effects.flame(x + dx * d, y + dy * d - 10, -dx * 1.2, -dy * 1.2, if math.random() < 0.5 then "#a855f7" else "#7c3aed", 9)
+						end
+						Effects.streak(x + dx * 40 + (math.random() - 0.5) * 30, y + dy * 40 + (math.random() - 0.5) * 30, angle, 40, "#e9d5ff", 0.25)
+					end
+					if not hit and t > 0.3 then
+						hit = true
+						shake(5, 0.22)
+						flash("#a855f7", 0.3, 0.2)
+						Effects.ring(x + dx * 95, y + dy * 95, "#c084fc", 20, 120, 0.4)
+						Effects.spark(x + dx * 95, y + dy * 95, "#e9d5ff", 16, 1.4)
+					end
 				end,
 			}
 			model.root.Visible = true
-			model.step(0)
-			table.insert(anims, { kind = kind, model = model, t0 = os.clock(), dur = 0.8 })
+			model.step()
+			table.insert(anims, { kind = kind, model = model, t0 = os.clock(), dur = 0.9, extra = ghosts })
 			return
 		end
 		model = Creatures.pistol(creatureLayer)
@@ -254,9 +369,15 @@ function Arena.create(): Router.Screen
 	local function clearExtras()
 		for _, a in anims do
 			a.model.root:Destroy()
+			for _, g in a.extra or {} do
+				g:Destroy()
+			end
 		end
 		table.clear(anims)
 		for _, ex in extras do
+			for _, gi in ex.ghosts or {} do
+				gi:Destroy()
+			end
 			for _, m in { ex.panther, ex.eagle, ex.pistol } do
 				if m then
 					(m :: any).root:Destroy()
@@ -323,6 +444,24 @@ function Arena.create(): Router.Screen
 			return
 		end
 		for _, e in list do
+			if typeof(e) == "table" and e.k == "sound" then
+				if e.name == "curve" then
+					shake(3, 0.18)
+					flash("#38bdf8", 0.25, 0.18)
+				elseif e.name == "phantom" then
+					shake(2, 0.15)
+					flash("#facc15", 0.22, 0.18)
+				elseif e.name == "cannon" then
+					shake(5, 0.22)
+					flash("#fb923c", 0.25, 0.12)
+				elseif e.name == "goal" then
+					shake(6, 0.35)
+				end
+			end
+			if typeof(e) == "table" and e.k == "speedster" then
+				shake(3, 0.2)
+				flash("#ec4899", 0.25, 0.2)
+			end
 			if typeof(e) == "table" and typeof(e.x) == "number" and typeof(e.dx) == "number" then
 				if e.k == "pistol" then
 					spawnAnim("pistol", e.x + e.dx * 30, e.y + e.dy * 30, e.dx, e.dy)
@@ -420,6 +559,12 @@ function Arena.create(): Router.Screen
 				beeImg.Position = UDim2.fromOffset(bx - 4, by - elevation + 16)
 				flip(beeImg, "abelha", vx < 0)
 				beeImg.Rotation = math.sin(os.clock() * 30) * 6
+				-- batida de asas (achata e estica rápido) e mel dourado escorrendo
+				beeImg.Size = UDim2.fromOffset(54, 47 * (0.86 + 0.14 * math.abs(math.sin(os.clock() * 40))))
+				Effects.flame(bx, by - elevation + 6, -vx * 0.3, -vy * 0.3, if math.random() < 0.5 then "#facc15" else "#fde68a", 8)
+				if math.random() < 0.3 then
+					Effects.spark(bx, by - elevation, "#fbbf24", 2, 0.8)
+				end
 				beeArc.Visible = moving
 				beeArc.Position = UDim2.fromOffset(bx, by - elevation)
 				beeArc.Rotation = heading
@@ -427,7 +572,9 @@ function Arena.create(): Router.Screen
 				local a = os.clock() * 7
 				beeImg.Position = UDim2.fromOffset(bx + math.cos(a) * 26, by + math.sin(a) * 26)
 				flip(beeImg, "abelha", math.sin(a) > 0)
-				beeImg.Rotation = 0
+				beeImg.Rotation = math.sin(os.clock() * 30) * 6
+				beeImg.Size = UDim2.fromOffset(54, 47 * (0.86 + 0.14 * math.abs(math.sin(os.clock() * 40))))
+				Effects.flame(bx + math.cos(a) * 26, by + math.sin(a) * 26, 0, 0, "#facc15", 6)
 				beeArc.Visible = false
 			end
 		else
@@ -440,6 +587,7 @@ function Arena.create(): Router.Screen
 		if curveImg.Visible then
 			curveImg.Position = UDim2.fromOffset(bx, by)
 			curveImg.Rotation = heading
+			Effects.flame(bx, by, -vx * 0.25, -vy * 0.25, if math.random() < 0.6 then "#38bdf8" else "#a5f3fc", 8)
 		end
 
 		-- animações de evento (tiro da pistola, bote da serpente)
@@ -449,6 +597,9 @@ function Arena.create(): Router.Screen
 			local t = now - an.t0
 			if t > an.dur then
 				an.model.root:Destroy()
+				for _, g in an.extra or {} do
+					g:Destroy()
+				end
 				table.remove(anims, k)
 			elseif an.kind == "snake" then
 				an.model.step(math.clamp(t / 0.22, 0, 1))
@@ -502,19 +653,65 @@ function Arena.create(): Router.Screen
 				-- Speedster: pantera rosa correndo ao lado
 				if mode == 1 then
 					if not ex.panther then
-						local img = sprite("pantera", 130, 11, creatureLayer)
+						local img = sprite("pantera", 140, 11, creatureLayer)
+						addGlow(img, "#ff2fb3", 1.15, 0.5)
+						local ghosts = {}
+						for g = 1, 3 do
+							local gi = img:Clone()
+							gi.ImageColor3 = Color3.fromHex("#ff7ad9")
+							gi.ZIndex = 9
+							gi.Parent = creatureLayer
+							ghosts[g] = gi
+						end
 						ex.panther = { root = img :: any, step = function() end, parts = {} }
+						ex.ghosts = ghosts
+						ex.hist = {}
 					end
 					local pm = ex.panther :: Creatures.Model
 					local img = pm.root :: any
 					local left = fx < -0.1
-					flip(img, "pantera", left)
-					pm.root.Visible = true
-					pm.root.Position = UDim2.fromOffset(px - fy * 34 - fx * 18, py + fx * 34 + fy * 4 - 6)
+					-- corrida: pulinho, balanço e esticada a cada passada
+					local stride = math.sin(now * 32)
+					local bob = math.abs(math.sin(now * 16)) * 5
+					local cx, cy = px - fy * 34 - fx * 18, py + fx * 34 + fy * 4 - 6 - bob
 					-- inclina um pouco quando corre para cima/baixo, sem virar de cabeça para baixo
-					pm.root.Rotation = math.clamp(fy * 35, -35, 35) * (if left then -1 else 1)
+					local rot = math.clamp(fy * 35, -35, 35) * (if left then -1 else 1) + stride * 3
+					flip(img, "pantera", left)
+					img.Visible = true
+					img.Position = UDim2.fromOffset(cx, cy)
+					img.Rotation = rot
+					img.Size = UDim2.fromOffset(140 * (1 + 0.06 * stride), 63 * (1 - 0.06 * stride))
+					local hist = ex.hist :: { any }
+					table.insert(hist, 1, { x = cx, y = cy, r = rot })
+					if #hist > 14 then
+						table.remove(hist)
+					end
+					for g, gi in ex.ghosts :: { ImageLabel } do
+						local h = hist[g * 4]
+						gi.Visible = h ~= nil
+						if h then
+							flip(gi, "pantera", left)
+							gi.Position = UDim2.fromOffset(h.x, h.y)
+							gi.Rotation = h.r
+							gi.Size = img.Size
+							gi.ImageTransparency = 0.45 + g * 0.15
+						end
+					end
+					-- chamas rosa saindo de trás e riscos de velocidade
+					for _ = 1, 2 do
+						Effects.flame(cx - fx * 55, cy - fy * 20, -fx * 1.5, -fy * 1.5, if math.random() < 0.5 then "#ff2fb3" else "#f9a8d4", 10)
+					end
+					if math.random() < 0.6 then
+						Effects.streak(px - fx * 30 + (math.random() - 0.5) * 40, py - fy * 30 + (math.random() - 0.5) * 40, ang, 45, "#fbcfe8", 0.22)
+					end
 				elseif ex.panther then
 					ex.panther.root.Visible = false
+					for _, gi in ex.ghosts or {} do
+						gi.Visible = false
+					end
+					if ex.hist then
+						table.clear(ex.hist)
+					end
 				end
 				-- Salto de Águia: águia de asas abertas circulando o jogador
 				if mode == 4 then
@@ -546,10 +743,22 @@ function Arena.create(): Router.Screen
 				-- Visão de Campo: só quem usa vê o campo em quebra-cabeça
 				if i == 1 then
 					local vis = mode == 3
+					if vis and prevHumanMode ~= 3 then
+						flash("#ec4899", 0.35, 0.4)
+						shake(2, 0.15)
+						visionStart = now
+					end
+					prevHumanMode = mode
 					puzzle.Visible = vis
 					visionEyes.Visible = vis
 					visionTarget.Visible = vis
+					visionSweep.Visible = vis
 					if vis then
+						local intro = math.clamp((now - visionStart) / 0.35, 0, 1)
+						local es = 0.6 + 0.4 * (1 - (1 - intro) ^ 3)
+						visionEyes.Size = UDim2.fromOffset(460 * es, 140 * es)
+						visionSweep.Position = UDim2.fromOffset(bx, by)
+						visionSweep.Rotation = (now * 240) % 360
 						local s = 1 + 0.08 * math.sin(now * 5)
 						visionTarget.Position = UDim2.fromOffset(bx, by)
 						visionTarget.Size = UDim2.fromOffset(150 * s, 106 * s)
@@ -618,6 +827,8 @@ function Arena.create(): Router.Screen
 		for n = used + 1, #previewDots do
 			previewDots[n].Visible = false
 		end
+		syncGlows(now)
+		updateScreenFx(now)
 	end
 
 	-- Celular: joystick à esquerda e botões CHUTE / PASSE / PODER à direita (só em telas de toque)

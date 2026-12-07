@@ -101,6 +101,9 @@ type Particle = {
 	grow: number,
 	ring: boolean,
 	alpha: number,
+	len: number?, -- risco de velocidade: comprimento (o "size" vira a espessura)
+	rot: number?,
+	drag: number?,
 }
 
 local layer: Frame? = nil
@@ -119,6 +122,7 @@ local function take(ring: boolean): Frame
 	local f = table.remove(list)
 	if f then
 		f.Visible = true
+		f.Rotation = 0
 		return f
 	end
 	local nf = Instance.new("Frame")
@@ -263,15 +267,72 @@ RunService.RenderStepped:Connect(function(dt: number)
 		else
 			p.x += p.vx * k
 			p.y += p.vy * k
-			p.vx *= 0.9 ^ k
-			p.vy *= 0.9 ^ k
+			local drag = p.drag or 0.9
+			p.vx *= drag ^ k
+			p.vy *= drag ^ k
 			p.size = math.max(0.5, p.size + p.grow * dt)
 			p.frame.BackgroundTransparency = 1 - t
 		end
 		p.frame.Position = UDim2.fromOffset(p.x, p.y)
-		p.frame.Size = UDim2.fromOffset(p.size, p.size)
+		if p.len then
+			p.frame.Size = UDim2.fromOffset(2 + (p.len :: number) * t, p.size)
+			p.frame.Rotation = p.rot or 0
+		else
+			p.frame.Size = UDim2.fromOffset(p.size, p.size)
+		end
 	end
 end)
+
+-- Risco de velocidade (linhas que ficam para trás no arranque e no bote)
+function Effects.streak(x: number, y: number, angle: number, len: number, color: string, life: number?)
+	if not layer or #live >= MAX_LIVE then
+		return
+	end
+	local f = take(false)
+	f.BackgroundColor3 = hex(color)
+	local l = life or 0.3
+	local r = math.rad(angle)
+	table.insert(live, {
+		frame = f,
+		x = x,
+		y = y,
+		vx = -math.cos(r) * 1.5,
+		vy = -math.sin(r) * 1.5,
+		life = l,
+		maxLife = l,
+		size = 2.4,
+		grow = 0,
+		ring = false,
+		alpha = 0,
+		len = len,
+		rot = angle,
+		drag = 0.95,
+	})
+end
+
+-- Chama neon: bolha que cresce, deriva e some (rastro de fogo das habilidades)
+function Effects.flame(x: number, y: number, vx: number, vy: number, color: string, size: number)
+	if not layer or #live >= MAX_LIVE then
+		return
+	end
+	local f = take(false)
+	f.BackgroundColor3 = hex(color)
+	local l = 0.3 + math.random() * 0.25
+	table.insert(live, {
+		frame = f,
+		x = x + (math.random() - 0.5) * size,
+		y = y + (math.random() - 0.5) * size,
+		vx = vx + (math.random() - 0.5) * 0.8,
+		vy = vy + (math.random() - 0.5) * 0.8,
+		life = l,
+		maxLife = l,
+		size = size * (0.5 + math.random() * 0.5),
+		grow = size * 1.6,
+		ring = false,
+		alpha = 0,
+		drag = 0.93,
+	})
+end
 
 -- Recebe a lista de efeitos que o servidor manda junto com a simulação
 function Effects.handle(list: any)
