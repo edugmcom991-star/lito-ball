@@ -97,6 +97,7 @@ export type Player = Body & {
 	lockTimer: number, -- sem controle (preso no chapéu ou contornando o marcador)
 	copiedPower: string?, -- habilidade copiada pelo Camaleão, pronta para usar
 	copyTimer: number,
+	copyTintTimer: number, -- efeitos em roxo: a habilidade em uso é uma cópia
 }
 
 export type Flight = { startX: number, startY: number, cx: number, cy: number, elapsed: number, duration: number, completed: boolean }
@@ -185,6 +186,7 @@ function Physics.newPlayer(id: number, x: number, y: number, isHuman: boolean, i
 		lockTimer = 0,
 		copiedPower = nil,
 		copyTimer = 0,
+		copyTintTimer = 0,
 	}
 end
 
@@ -211,6 +213,7 @@ function Physics.resetPlayer(p: Player, x: number, y: number)
 	p.lockTimer = 0
 	p.copiedPower = nil
 	p.copyTimer = 0
+	p.copyTintTimer = 0
 end
 
 function Physics.newBall(x: number, y: number): Ball

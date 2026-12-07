@@ -305,12 +305,12 @@ end
 -- { tick, bx, by, bvx, bvy, altura, modoBola, (x, y, anel, modo) x3, nTeias, (x, y, raio, presa) x n, prévia... }
 local function snapshot(s: Session): { number }
 	local b = s.ball
-	local out = { s.tick, round1(b.x), round1(b.y), round1(b.vx), round1(b.vy), round1(b.elevation), ballMode(b) }
+	local out = { s.tick, round1(b.x), round1(b.y), round1(b.vx), round1(b.vy), round1(b.elevation), ballMode(b) + (if s.human.copyTintTimer > 0 and ballMode(b) > 0 then 100 else 0) }
 	for _, a in { s.human, s.mate, s.dummy } do
 		table.insert(out, round1(a.x))
 		table.insert(out, round1(a.y))
 		table.insert(out, if a.kickRingTimer > 0 then 1 else 0)
-		table.insert(out, playerMode(a))
+		table.insert(out, playerMode(a) + (if a.copyTintTimer > 0 then 100 else 0))
 	end
 	table.insert(out, #s.world.webTraps)
 	for _, t in s.world.webTraps do
@@ -513,6 +513,13 @@ function TrainingService.init()
 						copy.y = round1(copy.y)
 					end
 					copy.k = kind
+					if s.human.copyTintTimer > 0 then
+						-- habilidade copiada pelo Camaleão: efeitos em roxo
+						copy.tint = true
+						if kind == "spark" then
+							copy.color = if math.random() < 0.5 then "#c084fc" else "#e9d5ff"
+						end
+					end
 					table.insert(s.events, copy)
 				end
 			end

@@ -20,6 +20,21 @@ local function col(c: string): Color3
 end
 Draw.color = col
 
+-- tom roxo transparente (habilidade copiada pelo Camaleão): troca a cor pela de mesmo brilho em roxo
+local tintCache: { [string]: string } = {}
+local function tinted(c: string): string
+	local v = tintCache[c]
+	if v then
+		return v
+	end
+	local k = col(c)
+	local l = 0.299 * k.R + 0.587 * k.G + 0.114 * k.B
+	v = if l > 0.78 then "#f3e8ff" elseif l > 0.6 then "#d8b4fe" elseif l > 0.42 then "#c084fc" elseif l > 0.25 then "#a855f7" else "#6b21a8"
+	tintCache[c] = v
+	return v :: string
+end
+Draw.tinted = tinted
+
 export type Canvas = typeof(setmetatable(
 	{} :: {
 		layer: Frame,
@@ -101,8 +116,9 @@ function Draw.line(self: Canvas, x1: number, y1: number, x2: number, y2: number,
 	f.Position = UDim2.fromOffset((x1 + x2) * 0.5, (y1 + y2) * 0.5)
 	f.Size = UDim2.fromOffset(len + w, w)
 	f.Rotation = math.deg(math.atan2(dy, dx))
-	f.BackgroundColor3 = col(color)
-	f.BackgroundTransparency = 1 - a
+	local tint = (self :: any).tint == true
+	f.BackgroundColor3 = col(if tint then tinted(color) else color)
+	f.BackgroundTransparency = 1 - (if tint then a * 0.6 else a)
 end
 
 -- linha passando por vários pontos
@@ -202,8 +218,9 @@ function Draw.disc(self: Canvas, x: number, y: number, rx: number, color: string
 	f.Position = UDim2.fromOffset(x, y)
 	f.Size = UDim2.fromOffset(rx * 2, (ry or rx) * 2)
 	f.Rotation = if rot then math.deg(rot) else 0
-	f.BackgroundColor3 = col(color)
-	f.BackgroundTransparency = 1 - a
+	local tint = (self :: any).tint == true
+	f.BackgroundColor3 = col(if tint then tinted(color) else color)
+	f.BackgroundTransparency = 1 - (if tint then a * 0.6 else a)
 end
 
 -- anel (contorno de círculo) usando UIStroke: bom para ondas de impacto
@@ -227,8 +244,9 @@ function Draw.ring(self: Canvas, x: number, y: number, r: number, w: number, col
 	f.Position = UDim2.fromOffset(x, y)
 	f.Size = UDim2.fromOffset(r * 2, r * 2)
 	s.Thickness = w
-	s.Color = col(color)
-	s.Transparency = 1 - a
+	local tint = (self :: any).tint == true
+	s.Color = col(if tint then tinted(color) else color)
+	s.Transparency = 1 - (if tint then a * 0.6 else a)
 end
 
 -- anel neon (brilho + traço)

@@ -1323,6 +1323,7 @@ local function applyCopy(w: World, a: PPlayer): boolean
 			a.copiedPower = nil
 			a.copyTimer = 0
 			a.powerCooldown = math.max(a.powerCooldown, CD.copy)
+			a.copyTintTimer = 1.2
 			return true
 		end
 		return false
@@ -1618,6 +1619,30 @@ function Powers.preStep(w: World, dt: number)
 					p.copiedPower = nil
 					p.powerCooldown = math.max(p.powerCooldown, CD.copy * 0.5)
 					say(w, p, "A cópia do Camaleão expirou")
+				end
+			end
+		end
+	end
+	-- tom roxo da cópia: dura enquanto a habilidade copiada estiver em uso e um pouco depois
+	for _, list in { w.home, w.away } do
+		for _, p in list do
+			if p.copyTintTimer > 0 then
+				local busy = p.powerEffect ~= nil or p.nextKickPower ~= 1 or p.nextKickReach ~= 1 or p.dashTimer > 0 or p.snakeLungeTimer > 0 or p.twoOneRunTimer > 0
+				if w.twoOne and (w.twoOne :: TwoOne).owner == p then
+					busy = true
+				end
+				for _, t in w.snakes do
+					if t.owner == p then
+						busy = true
+					end
+				end
+				for _, t in w.webTraps do
+					if t.owner == p then
+						busy = true
+					end
+				end
+				if not busy then
+					p.copyTintTimer = math.max(0, p.copyTintTimer - dt)
 				end
 			end
 		end

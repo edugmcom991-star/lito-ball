@@ -353,9 +353,9 @@ function Effects.handle(list: any)
 				Effects.ring(e.x, e.y, if typeof(e.color) == "string" then e.color else "#ffffff", 14, 70 * (tonumber(e.scale) or 1), 0.35)
 			end
 		elseif (k == "pistol" or k == "speedster") and typeof(e.x) == "number" and typeof(e.dx) == "number" then
-			local color = if k == "pistol" then "#fb923c" else "#f43f5e"
+			local color = if e.tint then "#c084fc" elseif k == "pistol" then "#fb923c" else "#f43f5e"
 			Effects.burst(e.x, e.y, e.dx, e.dy, color, 14)
-			Effects.ring(e.x, e.y, if k == "pistol" then "#fde047" else "#fb7185", 20, 110, 0.4)
+			Effects.ring(e.x, e.y, if e.tint then "#e9d5ff" elseif k == "pistol" then "#fde047" else "#fb7185", 20, 110, 0.4)
 			if k == "speedster" then
 				Effects.sound("panther")
 			end

@@ -298,6 +298,10 @@ function Arena.create(): Router.Screen
 		local bx, by = lerp(2), lerp(3)
 		local elevation = lerp(6) * ELEVATION_VISUAL
 		local bmode = B[7] or 0
+		local ballTint = bmode >= 100
+		if ballTint then
+			bmode -= 100
+		end
 		ball.root.Position = UDim2.fromOffset(bx, by)
 		ball.body.Position = UDim2.new(0.5, 0, 0.5, -elevation)
 		local lift = ball.body:FindFirstChild("Lift") :: UIScale?
@@ -310,6 +314,9 @@ function Arena.create(): Router.Screen
 			ballColor = if (os.clock() * 8) % 2 < 1 then "#38bdf8" else "#a855f7"
 		elseif bmode == 6 then
 			ballColor = if (os.clock() * 6) % 2 < 1 then "#ec4899" else "#f9a8d4"
+		end
+		if ballColor and ballTint then
+			ballColor = "#c084fc"
 		end
 		ball.halo.Visible = ballColor ~= nil
 		if ballColor then
@@ -367,8 +374,15 @@ function Arena.create(): Router.Screen
 				v.ringFrame.Visible = kicking
 				v.idle.Visible = not kicking
 				local mode = B[base + 3] or 0
+				local tint = mode >= 100 -- habilidade copiada pelo Camaleão
+				if tint then
+					mode -= 100
+				end
 				-- as auras próprias (pantera, curva, águia, etc.) são desenhadas pelo SkillFx
 				local color = if mode >= 7 and mode <= 10 then MODE_COLORS[mode] else nil
+				if color and tint then
+					color = "#c084fc"
+				end
 				v.aura.Visible = color ~= nil
 				v.glow.Visible = color ~= nil
 				if color then
@@ -426,7 +440,7 @@ function Arena.create(): Router.Screen
 				elseif ex.pistol then
 					ex.pistol.root.Visible = false
 				end
-				table.insert(infos, { x = px, y = py, mode = mode, dirX = fx, dirY = fy })
+				table.insert(infos, { x = px, y = py, mode = mode, dirX = fx, dirY = fy, tint = tint })
 			end
 		end
 
@@ -480,6 +494,7 @@ function Arena.create(): Router.Screen
 			players = infos,
 			previewKind = kind,
 			preview = preview,
+			ballTint = ballTint,
 		})
 		lastFrame = now
 	end

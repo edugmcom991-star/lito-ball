@@ -11,7 +11,7 @@ type Canvas = Draw.Canvas
 
 local SkillFx = {}
 
-export type PlayerInfo = { x: number, y: number, mode: number, dirX: number, dirY: number }
+export type PlayerInfo = { x: number, y: number, mode: number, dirX: number, dirY: number, tint: boolean? }
 export type FrameData = {
 	now: number,
 	dt: number,
@@ -23,6 +23,7 @@ export type FrameData = {
 	elev: number, -- altura do chapéu já em pixels de tela
 	players: { PlayerInfo },
 	previewKind: number,
+	ballTint: boolean?, -- efeito da bola veio de uma habilidade copiada (roxo)
 	preview: { number }, -- pontos da curva (x, y, ...) ou (x0, y0, cx, cy, x1, y1) da Visão
 }
 
@@ -39,11 +40,11 @@ local targetLabel: TextLabel
 local flashFrame: Frame
 
 -- listas de efeitos com vida própria
-type Claw = { x: number, y: number, angle: number, scale: number, life: number, maxLife: number }
-type After = { x: number, y: number, angle: number, life: number, maxLife: number, color: string }
-type Ribbon = { pts: { Pt }, gold: boolean, life: number, maxLife: number }
-type Burst = { x: number, y: number, angle: number, life: number, maxLife: number }
-type Snake = { sx: number, sy: number, dx: number, dy: number, t: number, trail: { Pt }, hit: boolean }
+type Claw = { x: number, y: number, angle: number, scale: number, life: number, maxLife: number, tint: boolean? }
+type After = { x: number, y: number, angle: number, life: number, maxLife: number, color: string, tint: boolean? }
+type Ribbon = { pts: { Pt }, gold: boolean, life: number, maxLife: number, tint: boolean? }
+type Burst = { x: number, y: number, angle: number, life: number, maxLife: number, tint: boolean? }
+type Snake = { sx: number, sy: number, dx: number, dy: number, t: number, trail: { Pt }, hit: boolean, tint: boolean? }
 type Impact = { x: number, y: number, life: number, maxLife: number, color: string, glow: string }
 
 local claws: { Claw } = {}
@@ -54,6 +55,11 @@ local snakes: { Snake } = {}
 local impacts: { Impact } = {}
 type Tongue = { sx: number, sy: number, tx: number, ty: number, t: number }
 local tongues: { Tongue } = {}
+-- liga/desliga o tom roxo da cópia nas duas camadas
+local function T(on: boolean)
+	(under :: any).tint = on;
+	(over :: any).tint = on
+end
 local curveTrail: { Pt } = {}
 local visionTrail: { Pt } = {}
 local beeTrail: { Pt } = {}
@@ -61,6 +67,7 @@ local afterCooldown: { number } = {}
 local phantomCooldown = 0
 local lastBallMode = 0
 local lastHumanMode = 0
+local lastPuzzleTint = false
 local lastBx, lastBy = 0, 0
 
 -- tremor de tela e clarão
@@ -195,7 +202,7 @@ function SkillFx.event(e: any)
 		return
 	end
 	if e.k == "speedster" and typeof(e.x) == "number" then
-		table.insert(bursts, { x = e.x, y = e.y, angle = math.atan2(e.dy, e.dx), life = 0.42, maxLife = 0.42 })
+		table.insert(bursts, { x = e.x, y = e.y, angle = math.atan2(e.dy, e.dx), life = 0.42, maxLife = 0.42, tint = e.tint == true })
 		SkillFx.shake(3, 0.2)
 		SkillFx.flash("#ec4899", 0.22, 0.2)
 	elseif e.k == "chameleon" and typeof(e.x) == "number" and typeof(e.tx) == "number" then
@@ -203,7 +210,7 @@ function SkillFx.event(e: any)
 		SkillFx.shake(2, 0.15)
 		SkillFx.flash("#a855f7", 0.22, 0.25)
 	elseif e.k == "snake" and typeof(e.x) == "number" then
-		table.insert(snakes, { sx = e.x, sy = e.y, dx = e.dx, dy = e.dy, t = 0, trail = {}, hit = false })
+		table.insert(snakes, { sx = e.x, sy = e.y, dx = e.dx, dy = e.dy, t = 0, trail = {}, hit = false, tint = e.tint == true })
 	elseif e.k == "sound" then
 		if e.name == "curve" then
 			SkillFx.shake(3, 0.16)
@@ -232,7 +239,7 @@ local function recordSpeedster(i: number, p: PlayerInfo, dt: number)
 	afterCooldown[i] = (afterCooldown[i] or 0) - dt
 	if afterCooldown[i] <= 0 then
 		afterCooldown[i] = 0.045
-		table.insert(afters, { x = p.x, y = p.y, angle = angle, life = 0.3, maxLife = 0.3, color = PINK_HOT })
+		table.insert(afters, { x = p.x, y = p.y, angle = angle, life = 0.3, maxLife = 0.3, color = PINK_HOT, tint = p.tint })
 	end
 	-- fitas de energia onduladas atrás do corredor
 	for k = -1, 1, 2 do
@@ -243,11 +250,11 @@ local function recordSpeedster(i: number, p: PlayerInfo, dt: number)
 			local wave = math.sin(phase + s * 1.1) * 4
 			pts[s + 1] = { x = p.x + bx * (R * 0.7 + along) + sx * (k * R * 0.55 + wave), y = p.y + by * (R * 0.7 + along) + sy * (k * R * 0.55 + wave) }
 		end
-		table.insert(ribbons, { pts = pts, gold = math.random() < 0.22, life = 0.24, maxLife = 0.24 })
+		table.insert(ribbons, { pts = pts, gold = math.random() < 0.22, life = 0.24, maxLife = 0.24, tint = p.tint })
 	end
 	if math.random() < 0.34 then
 		local side = (if math.random() < 0.5 then -1 else 1) * R * 0.55
-		table.insert(claws, { x = p.x + bx * (R + 10) + sx * side, y = p.y + by * (R + 10) + sy * side, angle = angle + (math.random() - 0.5) * 0.14, scale = 0.95 + math.random() * 0.25, life = 0.52, maxLife = 0.52 })
+		table.insert(claws, { x = p.x + bx * (R + 10) + sx * side, y = p.y + by * (R + 10) + sy * side, angle = angle + (math.random() - 0.5) * 0.14, scale = 0.95 + math.random() * 0.25, life = 0.52, maxLife = 0.52, tint = p.tint })
 	end
 	for _ = 1, 2 do
 		Effects.flame(p.x + bx * R * 0.9, p.y + by * R * 0.9, bx * 2.4, by * 2.4, if math.random() < 0.2 then "#fde047" elseif math.random() < 0.6 then PINK_HOT else PINK_LIGHT, 7)
@@ -307,6 +314,7 @@ end
 local function drawSpeedsterLists(dt: number)
 	for i = #claws, 1, -1 do
 		local c = claws[i]
+		T(c.tint == true)
 		c.life -= dt
 		if c.life <= 0 then
 			table.remove(claws, i)
@@ -323,6 +331,7 @@ local function drawSpeedsterLists(dt: number)
 	end
 	for i = #bursts, 1, -1 do
 		local b = bursts[i]
+		T(b.tint == true)
 		b.life -= dt
 		if b.life <= 0 then
 			table.remove(bursts, i)
@@ -339,6 +348,7 @@ local function drawSpeedsterLists(dt: number)
 	end
 	for i = #afters, 1, -1 do
 		local a = afters[i]
+		T(a.tint == true)
 		a.life -= dt
 		if a.life <= 0 then
 			table.remove(afters, i)
@@ -351,6 +361,7 @@ local function drawSpeedsterLists(dt: number)
 	end
 	for i = #ribbons, 1, -1 do
 		local r = ribbons[i]
+		T(r.tint == true)
 		r.life -= dt
 		if r.life <= 0 then
 			table.remove(ribbons, i)
@@ -401,6 +412,7 @@ end
 local function drawSnakes(dt: number, now: number, owner: PlayerInfo?)
 	for i = #snakes, 1, -1 do
 		local s = snakes[i]
+		T(s.tint == true)
 		s.t += dt
 		local t = s.t
 		if t > 0.62 then
@@ -711,12 +723,24 @@ function SkillFx.frame(d: FrameData)
 	-- Visão de Campo: quebra-cabeça só para quem usa, anel na bola e prévia do passe
 	local vision = humanMode == 3
 	puzzleLayer.Visible = vision
+	local puzzleTint = human ~= nil and human.tint == true
+	if puzzleTint ~= lastPuzzleTint then
+		-- quebra-cabeça copiado pelo Camaleão fica roxo
+		lastPuzzleTint = puzzleTint
+		puzzleLayer.BackgroundColor3 = Draw.color(if puzzleTint then "#a855f7" else "#ec4899")
+		for _, f in puzzleLayer:GetDescendants() do
+			if f:IsA("Frame") then
+				f.BackgroundColor3 = Draw.color(if puzzleTint then "#c084fc" else "#f9a8d4")
+			end
+		end
+	end
 	if vision and lastHumanMode ~= 3 then
 		SkillFx.flash("#ec4899", 0.3, 0.35)
 		SkillFx.shake(2, 0.14)
 	end
 	targetLabel.Visible = false
 	if vision then
+		T(human ~= nil and human.tint == true)
 		under:ring(d.bx, d.by, BR + 12, 1.4, "#f9a8d4", 0.35)
 		if d.previewKind == 2 and #d.preview >= 6 then
 			local pv = d.preview
@@ -734,6 +758,7 @@ function SkillFx.frame(d: FrameData)
 
 	-- jogadores: Speedster, curva armada, auras
 	for i, p in d.players do
+		T(p.tint == true)
 		if p.mode == 1 then
 			recordSpeedster(i, p, dt)
 		end
@@ -746,12 +771,13 @@ function SkillFx.frame(d: FrameData)
 			phantomCooldown -= dt
 			if phantomCooldown <= 0 then
 				phantomCooldown = 0.05
-				table.insert(afters, { x = p.x, y = p.y, angle = math.atan2(p.dirY, p.dirX), life = 0.32, maxLife = 0.32, color = "#fde047" })
+				table.insert(afters, { x = p.x, y = p.y, angle = math.atan2(p.dirY, p.dirX), life = 0.32, maxLife = 0.32, color = "#fde047", tint = p.tint })
 			end
 		end
 	end
 	drawSpeedsterLists(dt)
 	for _, p in d.players do
+		T(p.tint == true)
 		if p.mode == 1 then
 			drawPanther(p, now, 1)
 		elseif p.mode == 13 then
@@ -762,8 +788,10 @@ function SkillFx.frame(d: FrameData)
 			drawChameleon(p.x - p.dirY * 30, p.y + p.dirX * 30 - 6, ang, 0.8, now, 1, 0)
 		end
 	end
+	T(false)
 	drawTongues(dt, now)
 
+	T(d.ballTint == true)
 	-- bola: rastros de vórtice (curva), passe da Visão e chapéu da abelha
 	local bmode = d.bmode
 	local by = d.by - d.elev
@@ -823,6 +851,7 @@ function SkillFx.frame(d: FrameData)
 
 	drawSnakes(dt, now, human)
 
+	T(false)
 	lastBallMode = bmode
 	lastBx, lastBy = d.bx, d.by
 	under:finish()
