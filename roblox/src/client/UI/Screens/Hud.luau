@@ -64,7 +64,7 @@ function Hud.create(): Router.Screen
 	local right = Kit.box({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(1260, 0), Size = UDim2.fromOffset(640, 56), ZIndex = 3, Parent = d })
 	Kit.list(right, "X", 10, "Right", "Center")
 	local nameP2 = Kit.text({ text = "BOT VERMELHO", size = 15, weight = 700, color = "#f8fafc", auto = "X" }, { LayoutOrder = 1, Size = UDim2.fromOffset(0, 56), Parent = right })
-	Kit.teamBadge("#e53935", 18, { LayoutOrder = 2, Parent = right })
+	local badgeP2 = Kit.teamBadge("#e53935", 18, { LayoutOrder = 2, Parent = right })
 	local btns = Kit.box({ LayoutOrder = 3, Size = UDim2.fromOffset(0, 28), AutomaticSize = Enum.AutomaticSize.X, Parent = right })
 	Kit.list(btns, "X", 7, "Right", "Center")
 	local passBtn, passHit = Kit.hudButton("Passe (F)", nil, { LayoutOrder = 1, Parent = btns })
@@ -177,7 +177,17 @@ function Hud.create(): Router.Screen
 			elseif size == 1 then "BOT VERMELHO"
 			elseif size == 2 then "DUPLA VERMELHA"
 			else "TIME VERMELHO (" .. string.upper(mode) .. ")"
+		badgeP2.BackgroundColor3 = Kit.hex("#e53935")
+		local online = State.ui.online :: any
+		if mode == "online" and online then
+			-- partida online: mandante à esquerda, visitante à direita (com "você" marcado)
+			nameP1.Text = Kit.upper(tostring(online.homeName)) .. (if online.you == 1 then " (VOCÊ)" else "")
+			nameP2.Text = Kit.upper(tostring(online.awayName)) .. (if online.you == 2 then " (VOCÊ)" else "")
+			badgeP1.BackgroundColor3 = Kit.hex(tostring(online.homeColor))
+			badgeP2.BackgroundColor3 = Kit.hex(tostring(online.awayColor))
+		end
 		local training = mode == "training"
+		resetBtn.Visible = mode ~= "online"
 		score.Visible = not training
 		timer.Visible = not training
 		trainingLabel.Visible = training
@@ -197,8 +207,11 @@ function Hud.create(): Router.Screen
 	local function runCountdown()
 		countdownToken += 1
 		local my = countdownToken
-		if mode == "training" then
-			cd.Visible, cdDesign.Visible = false, false
+		if mode == "training" or mode == "online" then
+			-- no online a contagem vem do servidor (MatchEvent)
+			if mode == "training" then
+				cd.Visible, cdDesign.Visible = false, false
+			end
 			return
 		end
 		cd.Visible, cdDesign.Visible = true, true
@@ -248,7 +261,11 @@ function Hud.create(): Router.Screen
 		Router.toast("No Roblox, use F11 ou o menu do Roblox para tela cheia")
 	end)
 	menuHit.Activated:Connect(function()
-		if mode == "training" then
+		if mode == "online" then
+			-- sair da partida online conta como desistência (o adversário vence por W.O.)
+			State.call("LeaveRoom")
+			State.ui.matchRunning = false
+		elseif mode == "training" then
 			-- leaveTraining(): o treino termina e não fica "partida em andamento"
 			State.call("LeaveMatch")
 			State.ui.matchRunning = false
@@ -299,7 +316,96 @@ function Hud.create(): Router.Screen
 		end
 	end)
 
-	local screen: any = {
+	local screen: any
+
+	------------------------------------------------------------------ Camaleão: o que foi copiado, no cantinho
+	local copyCard = Kit.fill("#2e1065", 0.9, { Name = "CopiaCamaleao", Position = UDim2.fromOffset(20, 66), Size = UDim2.fromOffset(250, 66), Visible = false, ZIndex = 12, Parent = d })
+	Kit.corner(copyCard, 14)
+	Kit.stroke(copyCard, "#c084fc", 1.5, 0.8)
+	Kit.gradient(copyCard, { { 0, "#3b0764", 0.05 }, { 1, "#1e1b4b", 0.15 } }, 0)
+	local copyIconHolder = Kit.fill("#7c3aed", 0.35, { Position = UDim2.fromOffset(12, 11), Size = UDim2.fromOffset(44, 44), Parent = copyCard })
+	Kit.corner(copyIconHolder, 999)
+	Kit.stroke(copyIconHolder, "#d8b4fe", 2, 0.9)
+	local copyIcon: ImageLabel = Kit.icon("icon-bolt", 22, "#f5d0fe", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = copyIconHolder })
+	Kit.text({ text = "CAMALEÃO COPIOU", size = 10.5, weight = 800, color = "#d8b4fe" }, { Position = UDim2.fromOffset(66, 9), Size = UDim2.fromOffset(170, 14), Parent = copyCard })
+	local copyName = Kit.text({ text = "", size = 15, weight = 800, color = "#faf5ff" }, { Position = UDim2.fromOffset(66, 23), Size = UDim2.fromOffset(176, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = copyCard })
+	local copyBarBg = Kit.fill("#1e1b4b", 1, { Position = UDim2.fromOffset(66, 47), Size = UDim2.fromOffset(150, 6), Parent = copyCard })
+	Kit.corner(copyBarBg, 999)
+	local copyBar = Kit.fill("#c084fc", 1, { Size = UDim2.fromScale(1, 1), Parent = copyBarBg })
+	Kit.corner(copyBar, 999)
+	local copyTimeText = Kit.text({ text = "", size = 10.5, weight = 700, mono = true, color = "#e9d5ff", x = "Right" }, { Position = UDim2.fromOffset(186, 42), Size = UDim2.fromOffset(56, 14), Parent = copyCard })
+	local copyId: string? = nil
+	local copyEnds = 0
+	Remotes.event("SimHud").OnClientEvent:Connect(function(h: any)
+		if typeof(h) ~= "table" then
+			return
+		end
+		local cid = if typeof(h.copied) == "string" then h.copied else nil
+		if cid ~= copyId then
+			copyId = cid
+			if cid then
+				local pw = Catalog.find(Catalog.Powers, cid)
+				copyName.Text = if pw then pw.name else cid
+				copyIcon:Destroy()
+				copyIcon = Kit.icon(Catalog.SkillIcons[cid] or "icon-bolt", 22, "#f5d0fe", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = copyIconHolder })
+			end
+		end
+		if cid then
+			copyEnds = os.clock() + (tonumber(h.copyTime) or 0)
+		end
+		copyCard.Visible = cid ~= nil and State.ui.matchRunning
+	end)
+	game:GetService("RunService").Heartbeat:Connect(function()
+		if copyCard.Visible then
+			local left = math.max(0, copyEnds - os.clock())
+			copyBar.Size = UDim2.fromScale(left / 10, 1)
+			copyTimeText.Text = string.format("%.1fs", left)
+			copyIconHolder.Rotation = math.sin(os.clock() * 3) * 6
+		end
+	end)
+
+	------------------------------------------------------------------ partida online (eventos do servidor)
+	local function mmss(sec: number): string
+		return string.format("%02d:%02d", math.floor(sec / 60), sec % 60)
+	end
+	Remotes.event("MatchEvent").OnClientEvent:Connect(function(e: any)
+		if typeof(e) ~= "table" then
+			return
+		end
+		if e.type == "start" then
+			State.ui.online = e
+			State.ui.mode = "online"
+			State.profile.pitchTheme = tostring(e.theme)
+			Router.hide("rooms")
+			Router.hide("gameover")
+			Router.show("hud", { mode = "online" })
+			score.Text = "0 × 0"
+			timer.Text = "03:00"
+			return
+		end
+		if mode ~= "online" then
+			return
+		end
+		if e.type == "score" then
+			score.Text = string.format("%d × %d", tonumber(e.home) or 0, tonumber(e.away) or 0)
+			timer.Text = (if e.overtime then "GOL DE OURO · " else "") .. mmss(tonumber(e.time) or 0)
+		elseif e.type == "countdown" then
+			screen.setCountdown(if typeof(e.value) == "string" then e.value else nil)
+		elseif e.type == "goal" then
+			showGoal(if typeof(e.text) == "string" then e.text else nil)
+			goal.TextColor3 = Kit.hex(if e.mine then "#ffe600" else "#f87171")
+		elseif e.type == "goalEnd" then
+			goal.Visible = false
+		elseif e.type == "over" then
+			goal.Visible = false
+			screen.setCountdown(nil)
+			task.delay(0.6, function()
+				Router.show("gameover", e)
+			end)
+		end
+	end)
+
+	screen = {
 		show = function(args: any?)
 			if typeof(args) == "table" and args.mode then
 				mode = args.mode
@@ -311,7 +417,7 @@ function Hud.create(): Router.Screen
 			if arena then
 				arena.show()
 			end
-			Controls.setActive(mode == "training")
+			Controls.setActive(mode == "training" or mode == "online")
 			if not (typeof(args) == "table" and args.resume) then
 				task.spawn(runCountdown)
 			end

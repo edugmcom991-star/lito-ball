@@ -73,7 +73,7 @@ export type TwoOne = {
 	returnAssistTimer: number,
 }
 
-export type Input = { moveX: number, moveY: number, aimX: number?, aimY: number?, aimAge: number }
+export type Input = { moveX: number, moveY: number, aimX: number?, aimY: number?, aimAge: number, kick: boolean? }
 
 export type World = {
 	home: { PPlayer },
@@ -82,6 +82,7 @@ export type World = {
 	ball: PBall,
 	training: boolean,
 	input: Input,
+	inputs: { [PPlayer]: Input }?, -- partida online: comandos de cada jogador humano
 	dummyHasBall: boolean,
 	snakes: { Snake },
 	curveShots: { CurveShot },
@@ -157,6 +158,15 @@ local function say(w: World, a: PPlayer, msg: string)
 		w.notify(a, msg)
 	end
 end
+
+-- comandos do jogador (treino: só o humano; partida: cada jogador tem os seus)
+local function inputOf(w: World, a: PPlayer): Input?
+	if w.inputs then
+		return (w.inputs :: { [PPlayer]: Input })[a]
+	end
+	return if a == w.human then w.input else nil
+end
+Powers.inputOf = inputOf
 
 local function controlled(w: World, list: { PPlayer }): PPlayer?
 	for _, a in list do
@@ -241,8 +251,9 @@ function Powers.phantomCarry(w: World, a: PPlayer, kickHeld: boolean)
 	if b.sombreroTimer > 0 then
 		return
 	end
-	local ix = if a.isHuman then w.input.moveX else 0
-	local iy = if a.isHuman then w.input.moveY else 0
+	local pin = inputOf(w, a)
+	local ix = if pin then pin.moveX else 0
+	local iy = if pin then pin.moveY else 0
 	if ix ~= 0 or iy ~= 0 then
 		local l = hypot(ix, iy)
 		a.phantomDirectionX, a.phantomDirectionY = ix / l, iy / l
@@ -327,7 +338,7 @@ function Powers.curveSolution(w: World, a: PPlayer, isPass: boolean, passTarget:
 	elseif a.isHuman then
 		local goalX = P.right + 14
 		local upperY, lowerY = G.topY + 26, G.bottomY - 26
-		local inp = w.input
+		local inp = inputOf(w, a) or w.input
 		local hasKeys = inp.moveX ~= 0 or inp.moveY ~= 0
 		local mouse = inp.aimX ~= nil and inp.aimAge < 6.5
 		if mouse and not hasKeys then
@@ -727,7 +738,7 @@ local function updateWebs(w: World, dt: number)
 						spark(opp.x, opp.y, "#38bdf8", 7, 1.15)
 						spark(opp.x, opp.y, "#c084fc", 6, 1.15)
 						sound("web")
-						w.notify(w.human, if interrupted then "WEB! Habilidade adversária interrompida!" else "WEB! Adversário preso na teia!")
+						w.notify(trap.owner, if interrupted then "WEB! Habilidade adversária interrompida!" else "WEB! Adversário preso na teia!")
 						break
 					end
 				end
@@ -753,8 +764,9 @@ end
 
 local function moveVector(w: World, a: PPlayer): (number, number)
 	local dx, dy = 0, 0
-	if a == w.human then
-		dx, dy = w.input.moveX, w.input.moveY
+	local inp = inputOf(w, a)
+	if inp then
+		dx, dy = inp.moveX, inp.moveY
 	end
 	if dx == 0 and dy == 0 then
 		local s = hypot(a.vx, a.vy)
@@ -869,7 +881,7 @@ end
 
 local function startTwoOne(w: World, a: PPlayer): boolean
 	local b = w.ball
-	if a ~= w.human then
+	if inputOf(w, a) == nil then
 		return false
 	end
 	if not Physics.isBallControlledBy(a, b) then
@@ -1222,7 +1234,7 @@ local function updatePassProgress(w: World, dt: number)
 	end
 	if b.visionFlight then
 		local target = b.passTarget
-		local intercepted = controlled(w, w.away) ~= nil
+		local intercepted = controlled(w, if b.passSource then opponentsOf(w, b.passSource :: PPlayer) else w.away) ~= nil
 		if (target and Physics.isBallReceivedBy(target, b)) or intercepted or b.passExpiry <= 0 then
 			b.visionFlight = nil
 			b.passTarget = nil
@@ -1238,7 +1250,7 @@ local function stopFlightOnInterception(w: World)
 	if not f or f.completed then
 		return
 	end
-	for _, o in w.away do
+	for _, o in (if b.passSource then opponentsOf(w, b.passSource :: PPlayer) else w.away) do
 		if hypot(b.x - o.x, b.y - o.y) <= o.radius + b.radius + 1 then
 			f.completed = true
 		end
@@ -1382,7 +1394,7 @@ applyInner = function(w: World, id: string, a: PPlayer): boolean
 	if Powers.Names[id] == nil or a.powerCooldown > 0 or a.powerEffectTimer > 0 or a.powerEffect ~= nil or a.nextKickPower ~= 1 or a.nextKickReach ~= 1 then
 		return false
 	end
-	if w.twoOne and a == w.human then
+	if w.twoOne then
 		return false
 	end
 	for _, t in w.snakes do
@@ -1655,8 +1667,11 @@ end
 
 -- depois de mover os jogadores (condução do Drible da Abelha e voo da Visão)
 function Powers.afterPlayers(w: World, kickHeld: boolean, dt: number)
-	for _, h in w.home do
-		Powers.phantomCarry(w, h, kickHeld)
+	for _, list in { w.home, w.away } do
+		for _, h in list do
+			local pin = inputOf(w, h)
+			Powers.phantomCarry(w, h, if w.inputs then (pin ~= nil and pin.kick == true) else kickHeld)
+		end
 	end
 	updateVisionFlight(w, dt)
 end

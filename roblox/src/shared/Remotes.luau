@@ -13,6 +13,12 @@ Remotes.Functions = {
 	"RequestPlay", -- (mode: string, pitchTheme: string) -> Result
 	"LeaveMatch", -- () -> Result
 	"ResetTraining", -- () -> Result
+	"ListRooms", -- () -> { rooms, myRoom }
+	"CreateRoom", -- (nome, senha, estádio) -> Result
+	"JoinRoom", -- (chave, senha) -> Result
+	"LeaveRoom", -- () -> Result
+	"RoomReady", -- () -> Result (jogar de novo na mesma sala)
+	"AddTestBot", -- () -> Result (só no Studio)
 }
 
 Remotes.Events = {
@@ -20,7 +26,10 @@ Remotes.Events = {
 	"SimInput", -- cliente -> servidor: (moveX, moveY, kick, pass, power, aimX?, aimY?)
 	"SimNotice", -- servidor -> cliente: aviso curto (texto)
 	"SimEvent", -- servidor -> cliente: lista de efeitos { k = "spark"|"sound"|"pistol"|"speedster", ... }
-	"SimHud", -- servidor -> cliente: { power, status, fill, ready, active } da barra de poder
+	"SimHud", -- servidor -> cliente: { power, status, fill, ready, active, copied, copyTime } da barra de poder
+	"SimRoster", -- servidor -> cliente: { me, players = { name, color, number, team } }
+	"RoomUpdate", -- servidor -> cliente: estado da sala de espera
+	"MatchEvent", -- servidor -> cliente: início, placar, contagem, gol e fim da partida online
 }
 
 -- Eventos não confiáveis (podem perder pacotes): estado da simulação ~30x/s

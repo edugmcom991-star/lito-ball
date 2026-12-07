@@ -216,16 +216,35 @@ function Arena.create(): Router.Screen
 		end
 	end
 
+	-- elenco vindo do servidor (treino: você, companheiro e adversário; online: os dois jogadores)
+	local roster: any = nil
+	local meIndex = 1
 	local function buildPlayers()
 		for _, v in views do
 			v.root:Destroy()
 		end
 		table.clear(views)
+		if roster then
+			for i, r in roster.players do
+				views[i] = playerView(entities, tostring(r.color), tonumber(r.number) or 10)
+			end
+			meIndex = tonumber(roster.me) or 1
+			return
+		end
 		local p = State.profile
+		meIndex = 1
 		views[1] = playerView(entities, p.color, p.number) -- você
 		views[2] = playerView(entities, p.color, 7) -- companheiro (parado no treino)
 		views[3] = playerView(entities, "#e53935", 10) -- adversário de treino
 	end
+	Remotes.event("SimRoster").OnClientEvent:Connect(function(r: any)
+		if typeof(r) == "table" and typeof(r.players) == "table" then
+			roster = r
+			if running then
+				buildPlayers()
+			end
+		end
+	end)
 
 	local function onState(data: any)
 		if not running or typeof(data) ~= "table" or typeof(data[1]) ~= "number" then
@@ -481,6 +500,11 @@ function Arena.create(): Router.Screen
 				table.insert(preview, B[idx])
 				idx += 1
 			end
+		end
+		-- o SkillFx trata o primeiro da lista como "você" (Visão, prévias, quebra-cabeça)
+		if meIndex > 1 and infos[meIndex] then
+			local me = table.remove(infos, meIndex)
+			table.insert(infos, 1, me)
 		end
 		SkillFx.frame({
 			now = now,

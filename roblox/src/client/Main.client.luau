@@ -52,6 +52,7 @@ Router.register("hud", require(Screens:WaitForChild("Hud")).create())
 Router.register("gameover", require(Screens:WaitForChild("GameOver")).create())
 Router.register("playSetup", require(Screens:WaitForChild("PlaySetup")).create())
 Router.register("onboarding", require(Screens:WaitForChild("Onboarding")).create())
+Router.register("rooms", require(Screens:WaitForChild("Rooms")).create())
 
 Router.show("menu")
 if not State.profile.profileConfigured then

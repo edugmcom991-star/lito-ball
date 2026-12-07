@@ -10,6 +10,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local ProfileService = require(script.Parent:WaitForChild("ProfileService"))
 local TrainingService = require(script.Parent:WaitForChild("TrainingService"))
+local RoomService = require(script.Parent:WaitForChild("RoomService"))
 
 type Result = Types.Result
 
@@ -225,6 +226,7 @@ local function requestPlay(player: Player, mode: any, pitchTheme: any): Result
 	if mode ~= "training" then
 		return { ok = false, message = "Partidas 1v1 a 5v5 chegam na etapa 4. Teste o Treino Livre!" }
 	end
+	RoomService.leave(player)
 	TrainingService.start(player)
 	return { ok = true }
 end
@@ -273,6 +275,20 @@ function RemoteGateway.init()
 	guard("RequestPlay", requestPlay)
 	guard("LeaveMatch", leaveMatch)
 	guard("ResetTraining", resetTraining)
+	guard("ListRooms", function(player: Player)
+		return RoomService.list(player)
+	end)
+	guard("CreateRoom", RoomService.create)
+	guard("JoinRoom", RoomService.join)
+	guard("LeaveRoom", function(player: Player)
+		return RoomService.leave(player)
+	end)
+	guard("RoomReady", function(player: Player)
+		return RoomService.ready(player)
+	end)
+	guard("AddTestBot", function(player: Player)
+		return RoomService.addBot(player)
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		hits[player] = nil
 	end)

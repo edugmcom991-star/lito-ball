@@ -49,15 +49,15 @@ function GameOver.create(): Router.Screen
 
 	-- placar final
 	local scoreBox = Widgets.panel({ bg = "#070b14", alpha = 0.58, radius = 14, stroke = "#94a3b8", strokeAlpha = 0.16 }, { Position = UDim2.fromOffset(0, 139), Size = UDim2.fromOffset(474, 131), Parent = inner })
-	local function teamCol(x: number, color: string, name: string): (Frame, TextLabel)
+	local function teamCol(x: number, color: string, name: string): (Frame, TextLabel, TextLabel)
 		local col = Kit.box({ Position = UDim2.fromOffset(x, 14), Size = UDim2.fromOffset(105, 103), Parent = scoreBox })
 		local badge = Kit.teamBadge(color, 24, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(52.5, 2), Parent = col })
-		Kit.text({ text = name, size = 12.5, weight = 700, color = "#f8fafc", x = "Center" }, { Position = UDim2.fromOffset(0, 31), Size = UDim2.new(1, 0, 0, 16), Parent = col })
+		local label = Kit.text({ text = name, size = 12.5, weight = 700, color = "#f8fafc", x = "Center" }, { Position = UDim2.fromOffset(0, 31), Size = UDim2.new(1, 0, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = col })
 		local num = Kit.text({ text = "0", size = 38, weight = 900, color = "#ffffff", x = "Center" }, { Position = UDim2.fromOffset(0, 52), Size = UDim2.new(1, 0, 0, 46), Parent = col })
-		return badge, num
+		return badge, num, label
 	end
-	local badgeP1, scoreP1 = teamCol(237 - 20 - 13 - 105, "#2b70f6", "Você")
-	local _, scoreP2 = teamCol(237 + 13 + 20, "#e53935", "Bot")
+	local badgeP1, scoreP1, labelP1 = teamCol(237 - 20 - 13 - 105, "#2b70f6", "Você")
+	local badgeP2, scoreP2, labelP2 = teamCol(237 + 13 + 20, "#e53935", "Bot")
 	Kit.text({ text = "×", size = 26, weight = 900, color = "#64748b", x = "Center" }, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(237, 65), Size = UDim2.fromOffset(26, 40), Parent = scoreBox })
 
 	-- recompensas
@@ -88,10 +88,22 @@ function GameOver.create(): Router.Screen
 	end
 	againHit.Activated:Connect(function()
 		hide()
+		if State.ui.mode == "online" then
+			-- revanche na mesma sala: começa quando os dois clicarem
+			State.ui.matchRunning = false
+			Router.show("menu")
+			local res = State.call("RoomReady")
+			Router.show("rooms", { view = "waiting" })
+			Router.toast(if res.ok then "Pronto! Esperando o adversário aceitar a revanche" else (res.message or "A sala não existe mais"))
+			return
+		end
 		Router.show("hud", { mode = State.ui.mode })
 	end)
 	menuHit.Activated:Connect(function()
 		hide()
+		if State.ui.mode == "online" then
+			State.call("LeaveRoom")
+		end
 		State.ui.matchRunning = false
 		Router.show("menu")
 	end)
@@ -105,6 +117,13 @@ function GameOver.create(): Router.Screen
 			scoreP1.Text = tostring(r.scoreP1 or 0)
 			scoreP2.Text = tostring(r.scoreP2 or 0)
 			badgeP1.BackgroundColor3 = Kit.hex(p.color)
+			local rr = r :: any
+			labelP1.Text = if rr.nameP1 then tostring(rr.nameP1) else "Você"
+			labelP2.Text = if rr.nameP2 then tostring(rr.nameP2) else "Bot"
+			if rr.colorP1 then
+				badgeP1.BackgroundColor3 = Kit.hex(tostring(rr.colorP1))
+			end
+			badgeP2.BackgroundColor3 = Kit.hex(if rr.colorP2 then tostring(rr.colorP2) else "#e53935")
 			local a, b = r.rewardResult or 0, r.rewardGoals or 0
 			rResult.Text = "+" .. a .. " LC"
 			rGoals.Text = "+" .. b .. " LC"

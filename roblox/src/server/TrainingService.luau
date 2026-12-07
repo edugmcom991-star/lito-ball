@@ -332,10 +332,10 @@ end
 local function sendHud(s: Session, force: boolean)
 	local id = equippedPower(s)
 	local status, fill, ready, active = Powers.hudState(s.world, s.human, id)
-	local key = string.format("%s|%s|%.2f|%s|%s", id or "", status, fill, tostring(ready), tostring(active))
+	local key = string.format("%s|%s|%.2f|%s|%s|%s", id or "", status, fill, tostring(ready), tostring(active), tostring(s.human.copiedPower))
 	if force or key ~= s.lastHud then
 		s.lastHud = key
-		Remotes.event("SimHud"):FireClient(s.owner, { power = id, status = status, fill = fill, ready = ready, active = active })
+		Remotes.event("SimHud"):FireClient(s.owner, { power = id, status = status, fill = fill, ready = ready, active = active, copied = s.human.copiedPower, copyTime = s.human.copyTimer })
 	end
 end
 
@@ -369,6 +369,17 @@ function TrainingService.start(player: Player)
 	}
 	resetPositions(s)
 	sessions[player] = s
+	-- elenco para a Arena: você, o companheiro parado e o adversário de treino
+	local prof = ProfileService.get(player)
+	local color = if prof then prof.color else "#2b70f6"
+	Remotes.event("SimRoster"):FireClient(player, {
+		me = 1,
+		players = {
+			{ name = if prof then prof.name else "Você", color = color, number = if prof then prof.number else 10, team = "home" },
+			{ name = "Companheiro", color = color, number = 7, team = "home" },
+			{ name = "Adversário de treino", color = "#e53935", number = 10, team = "away" },
+		},
+	})
 	Remotes.unreliable("SimState"):FireClient(player, snapshot(s))
 	sendHud(s, true)
 end

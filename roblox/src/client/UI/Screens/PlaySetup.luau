@@ -113,6 +113,12 @@ function PlaySetup.create(): Router.Screen
 	local backdropBtn = backdrop:FindFirstChildOfClass("TextButton") :: TextButton
 	backdropBtn.Activated:Connect(hide)
 	enterHit.Activated:Connect(function()
+		if selMode == "match" then
+			-- 1v1 agora é online: abre a lista de salas
+			hide()
+			Router.show("rooms")
+			return
+		end
 		local res = State.play(selMode, selPitch)
 		if not res.ok then
 			Router.toast(res.message or "Não foi possível entrar")
