@@ -54,6 +54,7 @@ Physics.Cooldowns = {
 	sniper = 14,
 	shadow = 15,
 	ego = 18,
+	copy = 16,
 } :: { [string]: number }
 
 export type Body = {
@@ -93,6 +94,9 @@ export type Player = Body & {
 	visionPassesLeft: number,
 	ghostDodgeUsed: boolean,
 	ghostDodgeSuccess: boolean,
+	lockTimer: number, -- sem controle (preso no chapéu ou contornando o marcador)
+	copiedPower: string?, -- habilidade copiada pelo Camaleão, pronta para usar
+	copyTimer: number,
 }
 
 export type Flight = { startX: number, startY: number, cx: number, cy: number, elapsed: number, duration: number, completed: boolean }
@@ -178,6 +182,9 @@ function Physics.newPlayer(id: number, x: number, y: number, isHuman: boolean, i
 		visionPassesLeft = 0,
 		ghostDodgeUsed = false,
 		ghostDodgeSuccess = false,
+		lockTimer = 0,
+		copiedPower = nil,
+		copyTimer = 0,
 	}
 end
 
@@ -201,6 +208,9 @@ function Physics.resetPlayer(p: Player, x: number, y: number)
 	p.nextKickReach = 1
 	p.ghostDodgeUsed = false
 	p.ghostDodgeSuccess = false
+	p.lockTimer = 0
+	p.copiedPower = nil
+	p.copyTimer = 0
 end
 
 function Physics.newBall(x: number, y: number): Ball
@@ -437,6 +447,7 @@ function Physics.updatePlayer(p: Player, dt: number)
 	p.tackleStaggerTimer = dec(p.tackleStaggerTimer, dt)
 	p.ghostCutTimer = dec(p.ghostCutTimer, dt)
 	p.phantomDribbleTimer = dec(p.phantomDribbleTimer, dt)
+	p.lockTimer = dec(p.lockTimer, dt)
 	if p.kickCooldownTimer > 0 then
 		p.kickCooldownTimer -= dt
 	end
@@ -449,6 +460,11 @@ function Physics.updatePlayer(p: Player, dt: number)
 
 	p.vx *= C.dampingPlayer
 	p.vy *= C.dampingPlayer
+	-- travado (marcador que levou o chapéu): quase parado
+	if p.lockTimer > 0 and p.ghostCutTimer <= 0 then
+		p.vx *= 0.3
+		p.vy *= 0.3
+	end
 
 	local speed = hypot(p.vx, p.vy)
 	local e = p.powerEffect
@@ -772,7 +788,12 @@ function Physics.dribbleControl(p: Player, b: Ball, moveX: number, moveY: number
 	end
 	local faceX, faceY = p.facingX, p.facingY
 	if p.isHuman then
-		if moveX == 0 and moveY == 0 and hypot(p.vx, p.vy) < 0.35 then
+		-- sem tecla apertada só conduz se ainda estiver correndo de verdade
+		-- (antes a própria bola empurrava o jogador e ele andava sozinho)
+		if moveX == 0 and moveY == 0 and hypot(p.vx, p.vy) < 1.0 then
+			-- parado: amortece a bola no pé em vez de deixá-la rolar para longe
+			b.vx += (p.vx - b.vx) * 0.22
+			b.vy += (p.vy - b.vy) * 0.22
 			return
 		end
 		if moveX ~= 0 or moveY ~= 0 then
@@ -783,17 +804,35 @@ function Physics.dribbleControl(p: Player, b: Ball, moveX: number, moveY: number
 		return
 	end
 	local targetDistance = p.radius + b.radius + 4
+	-- bola atrás do jogador: contorna pelo lado em vez de atravessar o corpo
+	local bdx, bdy = dx / math.max(dist, 0.001), dy / math.max(dist, 0.001)
+	local behind = bdx * faceX + bdy * faceY < -0.15
+	if behind then
+		local side = if faceX * bdy - faceY * bdx >= 0 then 1 else -1
+		faceX, faceY = -faceY * side, faceX * side
+	end
 	local targetX = p.x + faceX * targetDistance
 	local targetY = p.y + faceY * targetDistance
 	local function correction(v: number): number
 		return math.clamp(v * 0.14, -2.2, 2.2)
 	end
-	b.vx += (p.vx - b.vx) * 0.38 + correction(targetX - b.x)
-	b.vy += (p.vy - b.vy) * 0.38 + correction(targetY - b.y)
+	local follow = if behind then 0.15 else 0.38
+	b.vx += (p.vx - b.vx) * follow + correction(targetX - b.x)
+	b.vy += (p.vy - b.vy) * follow + correction(targetY - b.y)
+	-- a condução nunca arremessa a bola: velocidade relativa ao jogador fica limitada
+	local rvx, rvy = b.vx - p.vx, b.vy - p.vy
+	local rs = hypot(rvx, rvy)
+	if rs > 3.2 then
+		b.vx = p.vx + rvx / rs * 3.2
+		b.vy = p.vy + rvy / rs * 3.2
+	end
 end
 
 -- Movimento do jogador humano a partir das teclas (-1, 0, 1)
 function Physics.applyMovement(p: Player, moveX: number, moveY: number): (number, number)
+	if p.lockTimer > 0 then
+		return 0, 0
+	end
 	if p.webSnareTimer > 0 then
 		p.vx *= 0.25
 		p.vy *= 0.25

@@ -44,6 +44,7 @@ Catalog.Powers = {
 	{ id = "eagle", name = "Salto de Águia", price = 1000, cooldown = 11, description = "Estende bem o alcance do próximo chute ou interceptação até executar o golpe." },
 	{ id = "sniper", name = "Instinto de Artilheiro", price = 1500, cooldown = 14, description = "Chute potente e certeiro ao finalizar na zona ofensiva." },
 	{ id = "shadow", name = "WEB", price = 1200, cooldown = 15, description = "Conjura uma teia tática no gramado (4,5s) que prende o adversário ao entrar, zera sua velocidade e interrompe arrancadas e habilidades." },
+	{ id = "copy", name = "Camaleão", price = 1800, cooldown = 16, description = "Copia a última habilidade usada pelo adversário: aperte para copiar e aperte de novo em até 10s para usar." },
 	{ id = "ego", name = "Despertar do Ego", price = 2000, cooldown = 18, description = "Aumenta bastante a velocidade e potência de chute por 5 segundos." },
 } :: { Power }
 
@@ -61,6 +62,7 @@ Catalog.SkillIcons = {
 	sniper = "icon-skill-sniper",
 	shadow = "icon-skill-shadow",
 	ego = "icon-skill-ego",
+	copy = "icon-palette",
 } :: { [string]: string }
 
 Catalog.Avatars = {

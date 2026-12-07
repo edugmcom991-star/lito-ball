@@ -52,6 +52,8 @@ local ribbons: { Ribbon } = {}
 local bursts: { Burst } = {}
 local snakes: { Snake } = {}
 local impacts: { Impact } = {}
+type Tongue = { sx: number, sy: number, tx: number, ty: number, t: number }
+local tongues: { Tongue } = {}
 local curveTrail: { Pt } = {}
 local visionTrail: { Pt } = {}
 local beeTrail: { Pt } = {}
@@ -170,6 +172,7 @@ function SkillFx.clear()
 	table.clear(bursts)
 	table.clear(snakes)
 	table.clear(impacts)
+	table.clear(tongues)
 	table.clear(curveTrail)
 	table.clear(visionTrail)
 	table.clear(beeTrail)
@@ -195,6 +198,10 @@ function SkillFx.event(e: any)
 		table.insert(bursts, { x = e.x, y = e.y, angle = math.atan2(e.dy, e.dx), life = 0.42, maxLife = 0.42 })
 		SkillFx.shake(3, 0.2)
 		SkillFx.flash("#ec4899", 0.22, 0.2)
+	elseif e.k == "chameleon" and typeof(e.x) == "number" and typeof(e.tx) == "number" then
+		table.insert(tongues, { sx = e.x, sy = e.y, tx = e.tx, ty = e.ty, t = 0 })
+		SkillFx.shake(2, 0.15)
+		SkillFx.flash("#a855f7", 0.22, 0.25)
 	elseif e.k == "snake" and typeof(e.x) == "number" then
 		table.insert(snakes, { sx = e.x, sy = e.y, dx = e.dx, dy = e.dy, t = 0, trail = {}, hit = false })
 	elseif e.k == "sound" then
@@ -589,6 +596,108 @@ local function drawAuras(p: PlayerInfo, now: number)
 end
 
 ---------------------------------------------------------------------------
+-- Camaleão (copiar habilidade): camaleão roxo que muda de tom, agarrado ao lado do jogador,
+-- e a língua que vai até o adversário para "pegar" a habilidade dele
+---------------------------------------------------------------------------
+local CHAMELEON_TONES = { "#a855f7", "#c084fc", "#7c3aed", "#d946ef", "#8b5cf6" }
+
+local function tone(now: number, offset: number): string
+	local i = math.floor(now * 6 + offset) % #CHAMELEON_TONES + 1
+	return CHAMELEON_TONES[i]
+end
+
+local function drawChameleon(cx: number, cy: number, angle: number, scale: number, now: number, alpha: number, mouthOpen: number)
+	local function X(pts: { Pt }): { Pt }
+		return Draw.xf(pts, cx, cy, angle, scale)
+	end
+	local function P1(x: number, y: number): Pt
+		return X({ { x = x, y = y } })[1]
+	end
+	-- rabo enrolado em espiral (marca registrada do camaleão)
+	local spiral: { Pt } = {}
+	for i = 0, 22 do
+		local t = i / 22
+		local a = t * math.pi * 3.2 + 0.4
+		local r = 13 * (1 - t) + 2.5
+		spiral[i + 1] = { x = -22 - math.cos(a) * r, y = 6 + math.sin(a) * r * 0.9 }
+	end
+	table.insert(spiral, 1, { x = -14, y = 2 })
+	over:poly(X(spiral), 7 * scale, "#4c1d95", alpha * 0.5)
+	over:poly(X(spiral), 4.5 * scale, tone(now, 2), alpha)
+	-- patas agarradas (passinhos alternados)
+	local step = math.sin(now * 10) * 2.5
+	for k, leg in { { 10, 1 }, { 10, -1 }, { -8, 1 }, { -8, -1 } } do
+		local lx = leg[1] + (if k % 2 == 0 then step else -step)
+		local a0 = P1(lx, leg[2] * 6)
+		local a1 = P1(lx + 4, leg[2] * 14)
+		over:line(a0.x, a0.y, a1.x, a1.y, 3.4 * scale, "#6d28d9", alpha)
+		over:disc(a1.x, a1.y, 2.6 * scale, "#c4b5fd", alpha)
+	end
+	-- corpo com faixas que trocam de cor (camuflagem)
+	local body = P1(0, 0)
+	over:disc(body.x, body.y, 20 * scale, "#3b0764", alpha * 0.55, 12.5 * scale, angle)
+	over:disc(body.x, body.y, 18 * scale, tone(now, 0), alpha, 11 * scale, angle)
+	for s = -1, 1 do
+		local sp = P1(s * 7, -1)
+		over:disc(sp.x, sp.y, 2.4 * scale, tone(now, s + 3), alpha * 0.9, 7 * scale, angle + math.pi / 2)
+	end
+	-- crista nas costas
+	local crest = X({ { x = -12, y = -9 }, { x = -6, y = -14 }, { x = 0, y = -10 }, { x = 6, y = -14 }, { x = 12, y = -9 } })
+	over:poly(crest, 2.2 * scale, "#e9d5ff", alpha)
+	-- cabeça com capacete pontudo
+	local head = P1(20, -2)
+	over:disc(head.x, head.y, 11 * scale, tone(now, 1), alpha, 9 * scale, angle)
+	local casque = X({ { x = 13, y = -8 }, { x = 18, y = -17 }, { x = 26, y = -7 } })
+	over:neon(casque, 2 * scale, "#c084fc", "#f5f3ff", alpha, true)
+	-- boca (abre quando a língua sai)
+	local m0 = P1(24, 2 - mouthOpen * 2)
+	local m1 = P1(31, 1)
+	over:line(m0.x, m0.y, m1.x, m1.y, 1.6 * scale, "#2e1065", alpha)
+	-- olho grande girando para todos os lados
+	local eye = P1(23, -4)
+	over:disc(eye.x, eye.y, 5.5 * scale, "#f5f3ff", alpha)
+	over:ring(eye.x, eye.y, 5.5 * scale, 1.5 * scale, "#6d28d9", alpha)
+	local look = now * 3.4
+	local pupil = P1(23 + math.cos(look) * 2.2, -4 + math.sin(look * 1.3) * 2.2)
+	over:disc(pupil.x, pupil.y, 2.3 * scale, "#1e1b4b", alpha)
+end
+
+local function drawTongues(dt: number, now: number)
+	for i = #tongues, 1, -1 do
+		local tg = tongues[i]
+		tg.t += dt
+		local t = tg.t
+		if t > 0.75 then
+			table.remove(tongues, i)
+			continue
+		end
+		-- vai em 0,22 s, segura um instante e volta
+		local reach = if t < 0.22 then t / 0.22 elseif t < 0.36 then 1 else math.max(0, 1 - (t - 0.36) / 0.3)
+		local dx, dy = tg.tx - tg.sx, tg.ty - tg.sy
+		local ex, ey = tg.sx + dx * reach, tg.sy + dy * reach
+		local wave = math.sin(now * 40) * 3 * (1 - reach)
+		local nx, ny = -dy, dx
+		local nl = math.max(0.001, math.sqrt(nx * nx + ny * ny))
+		nx, ny = nx / nl, ny / nl
+		local pts: { Pt } = {}
+		for k = 0, 8 do
+			local f = k / 8
+			local w = math.sin(f * math.pi) * wave
+			pts[k + 1] = { x = tg.sx + (ex - tg.sx) * f + nx * w, y = tg.sy + (ey - tg.sy) * f + ny * w }
+		end
+		over:neon(pts, 4, "#e879f9", "#fdf4ff", 1)
+		over:disc(ex, ey, 7, "#f0abfc", 1)
+		over:disc(ex, ey, 4, "#fdf4ff", 1)
+		if t >= 0.22 and t < 0.25 then
+			Effects.spark(tg.tx, tg.ty, "#c084fc", 14, 1.2)
+			Effects.ring(tg.tx, tg.ty, "#a855f7", 16, 80, 0.4)
+		end
+		-- camaleão aparece grande no momento da cópia
+		drawChameleon(tg.sx - dx * 0.0, tg.sy - 34, math.atan2(dy, dx), 1.25, now, math.clamp(1 - (t - 0.5) / 0.25, 0, 1), reach)
+	end
+end
+
+---------------------------------------------------------------------------
 -- Quadro a quadro
 ---------------------------------------------------------------------------
 function SkillFx.frame(d: FrameData)
@@ -645,8 +754,15 @@ function SkillFx.frame(d: FrameData)
 	for _, p in d.players do
 		if p.mode == 1 then
 			drawPanther(p, now, 1)
+		elseif p.mode == 13 then
+			-- cópia guardada: aura roxa e o camaleão agarrado ao lado do jogador
+			over:disc(p.x, p.y, R + 12, "#7c3aed", 0.16)
+			over:neonRing(p.x, p.y, R + 7 + math.sin(now * 8) * 2, 2.6, tone(now, 0), 0.9)
+			local ang = math.atan2(p.dirY, p.dirX)
+			drawChameleon(p.x - p.dirY * 30, p.y + p.dirX * 30 - 6, ang, 0.8, now, 1, 0)
 		end
 	end
+	drawTongues(dt, now)
 
 	-- bola: rastros de vórtice (curva), passe da Visão e chapéu da abelha
 	local bmode = d.bmode

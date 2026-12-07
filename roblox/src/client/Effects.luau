@@ -22,6 +22,7 @@ local SOUND_IDS = {
 	phantom = 9113414107,
 	web = 9117834916,
 	snake = 9125807267,
+	copy = 9117834916,
 } :: { [string]: number }
 
 local SOUND_VOLUME = {

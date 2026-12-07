@@ -90,7 +90,7 @@ local function updateDummyBall(s: Session)
 	local holdDistance = d.radius + b.radius + 4
 	if b.dribbleLockOwner == s.human or speed > 4.5 or distance > holdDistance + 65 or b.sombreroTimer > 0 or b.beeAuraTimer > 0 then
 		w.dummyHasBall = false
-	elseif not w.dummyHasBall and b.dribbleLockOwner == nil and speed < 0.8 and distance < 100 and d.tackleStaggerTimer <= 0 and b.visionFlight == nil and b.beeAuraTimer <= 0 then
+	elseif not w.dummyHasBall and b.dribbleLockOwner == nil and speed < 0.8 and distance < 100 and d.tackleStaggerTimer <= 0 and b.visionFlight == nil and b.beeAuraTimer <= 0 and hypot(b.x - s.human.x, b.y - s.human.y) > 70 then
 		w.dummyHasBall = true
 	end
 	if not w.dummyHasBall then
@@ -256,6 +256,8 @@ local function playerMode(a: PPlayer): number
 	local e = a.powerEffect
 	if a.webSnareTimer > 0 then
 		return 9
+	elseif a.copiedPower then
+		return 13
 	elseif a.snakeLungeTimer > 0 then
 		return 8
 	elseif a.dashTimer > 0 then

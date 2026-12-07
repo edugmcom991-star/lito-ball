@@ -31,6 +31,7 @@ Powers.Names = {
 	sniper = "Instinto de Artilheiro",
 	shadow = "WEB",
 	ego = "Despertar do Ego",
+	copy = "Camaleão",
 } :: { [string]: string }
 
 export type Snake = {
@@ -87,6 +88,8 @@ export type World = {
 	webTraps: { WebTrap },
 	twoOne: TwoOne?,
 	sombrero: any?, -- chapéu em andamento: dono, saída, pouso e lado da volta
+	lastUsed: { [PPlayer]: { id: string, t: number } }, -- última habilidade de cada jogador (para o Camaleão)
+	time: number,
 	notify: (actor: PPlayer, message: string) -> (),
 }
 
@@ -110,6 +113,8 @@ function Powers.newWorld(home: { PPlayer }, away: { PPlayer }, human: PPlayer, b
 		webTraps = {},
 		twoOne = nil,
 		sombrero = nil,
+		lastUsed = {},
+		time = 0,
 		notify = notify,
 	}
 end
@@ -570,9 +575,10 @@ local function resolveDisarm(w: World, t: Snake)
 	b.dribbleLockTimer = 0.45
 	local bx, by = clampPitch(a.x + t.dirX * (a.radius + b.radius + 5), a.y + t.dirY * (a.radius + b.radius + 5), b.radius)
 	b.x, b.y = bx, by
-	b.vx, b.vy = t.dirX * 4.4, t.dirY * 4.4
+	-- a bola fica no pé de quem deu o bote (antes ela seguia para o pé do adversário)
+	b.vx, b.vy = t.dirX * 0.6, t.dirY * 0.6
 	a.ignoreBallCollisionFrames = 3
-	a.vx, a.vy = t.dirX * 3.8, t.dirY * 3.8
+	a.vx, a.vy = t.dirX * 1.2, t.dirY * 1.2
 	spark(b.x, b.y, "#e9d5ff", 14, 1.35)
 	spark(b.x, b.y, "#a855f7", 10, 1.4)
 	say(w, a, "Bote da Serpente! Bola desarmada!")
@@ -586,7 +592,7 @@ local function updateSnakes(w: World, dt: number)
 		t.timer = math.max(0, t.timer - dt)
 		if t.phase == "lunge" then
 			local progress = 1 - t.timer / t.phaseDuration
-			if t.timer > 0 then
+			if t.timer > 0 and not t.disarmed then
 				a.vx = t.dirX * (9.4 - progress * 3.8)
 				a.vy = t.dirY * (9.4 - progress * 3.8)
 			end
@@ -1300,7 +1306,73 @@ local FEEDBACK = {
 	ego = "Despertar do Ego ativo (5s)",
 } :: { [string]: string }
 
+local applyInner: (World, string, PPlayer) -> boolean
+
+---------------------------------------------------------------------------
+-- Camaleão: copia a última habilidade usada por um adversário e deixa usar uma vez
+---------------------------------------------------------------------------
+local COPYABLE = { "cannon", "sprint", "phantom", "vision", "curve", "twoOne", "snakeTackle", "control", "eagle", "sniper", "shadow", "ego" }
+local COPY_WINDOW = 25 -- segundos em que a habilidade do adversário ainda pode ser copiada
+local COPY_HOLD = 10 -- segundos para usar a cópia
+
+local function applyCopy(w: World, a: PPlayer): boolean
+	if a.copiedPower and a.copyTimer > 0 then
+		local cid = a.copiedPower :: string
+		if applyInner(w, cid, a) then
+			w.lastUsed[a] = { id = cid, t = w.time }
+			a.copiedPower = nil
+			a.copyTimer = 0
+			a.powerCooldown = math.max(a.powerCooldown, CD.copy)
+			return true
+		end
+		return false
+	end
+	if a.powerCooldown > 0 or a.powerEffectTimer > 0 or a.powerEffect ~= nil or a.nextKickPower ~= 1 or a.nextKickReach ~= 1 then
+		return false
+	end
+	local best: string? = nil
+	local bestT = -math.huge
+	local src: PPlayer? = nil
+	for _, o in opponentsOf(w, a) do
+		local u = w.lastUsed[o]
+		if u and w.time - u.t <= COPY_WINDOW and u.t > bestT then
+			best, bestT, src = u.id, u.t, o
+		end
+	end
+	if not best and w.training then
+		-- no treino o adversário não usa poderes: o Camaleão copia um de demonstração
+		best = COPYABLE[math.random(#COPYABLE)]
+		src = w.away[1]
+	end
+	if not best or not src then
+		say(w, a, "Nenhuma habilidade do adversário para copiar ainda")
+		return false
+	end
+	a.copiedPower = best
+	a.copyTimer = COPY_HOLD
+	Physics.emit("chameleon", { x = a.x, y = a.y, tx = (src :: PPlayer).x, ty = (src :: PPlayer).y })
+	sound("copy")
+	spark(a.x, a.y, "#a855f7", 14, 1.2)
+	say(w, a, "Camaleão copiou " .. Powers.Names[best :: string] .. "! Aperte de novo para usar (10s)")
+	return true
+end
+
 function Powers.apply(w: World, id: string, a: PPlayer): boolean
+	if id == "copy" then
+		if a.webSnareTimer > 0 then
+			say(w, a, "Preso na teia WEB! Aguarde liberar")
+			return false
+		end
+		return applyCopy(w, a)
+	end
+	local ok = applyInner(w, id, a)
+	if ok then
+		w.lastUsed[a] = { id = id, t = w.time }
+	end
+	return ok
+end
+
+applyInner = function(w: World, id: string, a: PPlayer): boolean
 	local b = w.ball
 	if a.webSnareTimer > 0 then
 		say(w, a, "Preso na teia WEB! Aguarde liberar")
@@ -1441,6 +1513,11 @@ function Powers.apply(w: World, id: string, a: PPlayer): boolean
 			a.ghostCutTimer = 0.9
 			a.powerEffectTimer = 0.95
 			a.phantomDribbleTimer = 0.95
+			-- balanceamento: ninguém escapa do roteiro do chapéu
+			a.lockTimer = 0.8 -- quem dá o chapéu segue o arco sem controle
+			defender.lockTimer = 0.85 -- o marcador fica parado e não antecipa
+			defender.tackleStaggerTimer = math.max(defender.tackleStaggerTimer, 0.85)
+			defender.vx, defender.vy = 0, 0
 			spark(b.x, b.y, "#facc15", 18, 1.25)
 			say(w, a, "Drible da Abelha · Chapeuzinho acrobático!")
 		else
@@ -1531,6 +1608,20 @@ local function updateSombrero(w: World)
 end
 
 function Powers.preStep(w: World, dt: number)
+	w.time += dt
+	-- cópia do Camaleão que não foi usada a tempo
+	for _, list in { w.home, w.away } do
+		for _, p in list do
+			if p.copyTimer > 0 then
+				p.copyTimer = math.max(0, p.copyTimer - dt)
+				if p.copyTimer == 0 then
+					p.copiedPower = nil
+					p.powerCooldown = math.max(p.powerCooldown, CD.copy * 0.5)
+					say(w, p, "A cópia do Camaleão expirou")
+				end
+			end
+		end
+	end
 	updateSombrero(w)
 	updateSnakes(w, dt)
 	updateCurveShots(w, dt)
@@ -1558,6 +1649,9 @@ function Powers.hudState(w: World, a: PPlayer, id: string?): (string, number, bo
 		return "Equipe um poder no inventário", 0, false, false
 	end
 	local b = w.ball
+	if id == "copy" and a.copiedPower and a.copyTimer > 0 then
+		return string.format("Copiado: %s · aperte para usar (%.1fs)", Powers.Names[a.copiedPower :: string] or "?", a.copyTimer), a.copyTimer / 10, true, true
+	end
 	local cdDuration = CD[id] or 12
 	local shotBuff = a.nextKickPower > 1 or a.nextKickReach > 1 or a.powerEffect == "curve" or a.powerEffect == "sniper" or a.powerEffect == "eagle"
 	local vision = id == "vision" and a.powerEffect == "vision" and a.powerEffectTimer > 0
