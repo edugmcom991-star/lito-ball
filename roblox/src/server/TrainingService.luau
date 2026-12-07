@@ -88,9 +88,9 @@ local function updateDummyBall(s: Session)
 	local distance = hypot(b.x - d.x, b.y - d.y)
 	local speed = hypot(b.vx, b.vy)
 	local holdDistance = d.radius + b.radius + 4
-	if b.dribbleLockOwner == s.human or speed > 4.5 or distance > holdDistance + 65 or b.sombreroTimer > 0 then
+	if b.dribbleLockOwner == s.human or speed > 4.5 or distance > holdDistance + 65 or b.sombreroTimer > 0 or b.beeAuraTimer > 0 then
 		w.dummyHasBall = false
-	elseif not w.dummyHasBall and b.dribbleLockOwner == nil and speed < 0.8 and distance < 100 and d.tackleStaggerTimer <= 0 and b.visionFlight == nil then
+	elseif not w.dummyHasBall and b.dribbleLockOwner == nil and speed < 0.8 and distance < 100 and d.tackleStaggerTimer <= 0 and b.visionFlight == nil and b.beeAuraTimer <= 0 then
 		w.dummyHasBall = true
 	end
 	if not w.dummyHasBall then

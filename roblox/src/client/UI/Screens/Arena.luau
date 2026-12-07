@@ -69,7 +69,7 @@ local BALL_COLORS = {
 
 -- tamanho do rastro da bola por estado (curva e Visão deixam um rastro bem mais longo)
 local TRAIL_LEN = { [1] = 8, [2] = 18, [3] = 10, [4] = 10, [5] = 8, [6] = 16 } :: { [number]: number }
-local ELEVATION_VISUAL = 2.2 -- o chapéu da Abelha sobe mais na tela para ficar claro que passa por cima
+local ELEVATION_VISUAL = 1.6 -- o chapéu da Abelha sobe mais na tela para ficar claro que passa por cima
 
 -- Player.draw(): sombra, anel, disco com relevo, borda escura e número
 local function playerView(parent: Instance, color: string, number: number): PlayerView

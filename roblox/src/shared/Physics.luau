@@ -543,7 +543,7 @@ function Physics.updateBall(b: Ball)
 	if b.sombreroTimer > 0 then
 		b.sombreroTimer = math.max(0, b.sombreroTimer - dt)
 		local t = 1 - (b.sombreroTimer / b.sombreroDuration)
-		b.elevation = math.sin(t * math.pi) * 42
+		b.elevation = math.sin(t * math.pi) * 58
 		if b.sombreroTimer == 0 then
 			b.elevation = 0
 			b.sombreroDefender = nil

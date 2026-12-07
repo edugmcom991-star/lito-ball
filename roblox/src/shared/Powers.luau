@@ -86,6 +86,7 @@ export type World = {
 	curveShots: { CurveShot },
 	webTraps: { WebTrap },
 	twoOne: TwoOne?,
+	sombrero: any?, -- chapéu em andamento: dono, saída, pouso e lado da volta
 	notify: (actor: PPlayer, message: string) -> (),
 }
 
@@ -108,6 +109,7 @@ function Powers.newWorld(home: { PPlayer }, away: { PPlayer }, human: PPlayer, b
 		curveShots = {},
 		webTraps = {},
 		twoOne = nil,
+		sombrero = nil,
 		notify = notify,
 	}
 end
@@ -117,6 +119,7 @@ function Powers.clear(w: World)
 	table.clear(w.curveShots)
 	table.clear(w.webTraps)
 	w.twoOne = nil
+	w.sombrero = nil
 	for _, p in w.home do
 		p.webSnareTimer = 0
 	end
@@ -1414,7 +1417,8 @@ function Powers.apply(w: World, id: string, a: PPlayer): boolean
 				dl = 1
 			end
 			local dnx, dny = ddx / dl, ddy / dl
-			local land = defender.radius + b.radius + 22
+			-- a bola cai bem atrás do marcador, longe do alcance dele
+			local land = defender.radius + b.radius + 46
 			local landX = math.clamp(defender.x + dnx * land, P.left + 22, P.right - 22)
 			local landY = math.clamp(defender.y + dny * land, P.top + 22, P.bottom - 22)
 			b.elevation = 0
@@ -1432,6 +1436,11 @@ function Powers.apply(w: World, id: string, a: PPlayer): boolean
 			local sideSign = if a.y < defender.y then -1 else 1
 			a.vx = dnx * 6.2 + sideX * sideSign * 4.6
 			a.vy = dny * 6.2 + sideY * sideSign * 4.6
+			-- o jogador contorna o marcador pelo lado e chega aonde a bola cai (chapéu de verdade)
+			w.sombrero = { owner = a, sx = a.x, sy = a.y, landX = landX, landY = landY, sideX = sideX * sideSign, sideY = sideY * sideSign }
+			a.ghostCutTimer = 0.9
+			a.powerEffectTimer = 0.95
+			a.phantomDribbleTimer = 0.95
 			spark(b.x, b.y, "#facc15", 18, 1.25)
 			say(w, a, "Drible da Abelha · Chapeuzinho acrobático!")
 		else
@@ -1490,7 +1499,39 @@ end
 ---------------------------------------------------------------------------
 
 -- antes do movimento (updateSnakeTackles, updateCurveEffects, updateWebTraps)
+-- chapéu: guia o jogador em arco por fora do marcador até o ponto de pouso da bola
+local function updateSombrero(w: World)
+	local sb = w.sombrero
+	if not sb then
+		return
+	end
+	local a, b = sb.owner :: PPlayer, w.ball
+	if b.sombreroTimer <= 0 then
+		w.sombrero = nil
+		-- bola pousou: assenta no pé do jogador, que segue com ela
+		b.dribbleLockTimer, b.dribbleLockOwner = 0, nil
+		b.vx, b.vy = a.vx * 0.55, a.vy * 0.55
+		a.vx *= 0.6
+		a.vy *= 0.6
+		a.ignoreBallCollisionFrames = 4
+		return
+	end
+	local prog = math.clamp(1 - (b.sombreroTimer - 1 / 60) / b.sombreroDuration, 0, 1)
+	local ease = prog * prog * (3 - 2 * prog)
+	local arc = math.sin(prog * math.pi) * 58
+	local tx = sb.sx + (sb.landX - sb.sx) * ease + sb.sideX * arc
+	local ty = sb.sy + (sb.landY - sb.sy) * ease + sb.sideY * arc
+	local dx, dy = tx - a.x, ty - a.y
+	local d = hypot(dx, dy)
+	local sp = math.min(d, 5.2)
+	if d > 0.01 then
+		a.vx, a.vy = dx / d * sp / C.dampingPlayer, dy / d * sp / C.dampingPlayer
+		a.facingX, a.facingY = dx / d, dy / d
+	end
+end
+
 function Powers.preStep(w: World, dt: number)
+	updateSombrero(w)
 	updateSnakes(w, dt)
 	updateCurveShots(w, dt)
 	updateWebs(w, dt)
