@@ -8,6 +8,7 @@ local UI = Client:WaitForChild("UI")
 local State = require(Client:WaitForChild("State"))
 local Router = require(Client:WaitForChild("Router"))
 local Controls = require(Client:WaitForChild("Controls"))
+local Effects = require(Client:WaitForChild("Effects"))
 local Layer = require(UI:WaitForChild("Layer"))
 local Screens = UI:WaitForChild("Screens")
 local Pages = UI:WaitForChild("Pages")
@@ -18,6 +19,7 @@ end)
 
 State.init()
 Controls.init()
+Effects.init()
 
 local player = Players.LocalPlayer
 local gui = Instance.new("ScreenGui")

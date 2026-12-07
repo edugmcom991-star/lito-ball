@@ -1,7 +1,7 @@
 --!strict
 -- Física do LitoBall portada de js/physics.js, js/entities.js e js/skills/powers.js.
 -- Unidades iguais às do original: pixels do canvas 1000x600 e velocidades em px por passo de 1/60 s.
--- Código puro (sem instâncias): roda no servidor e pode ser usado no cliente para previsão.
+-- Código puro (sem instâncias). Efeitos visuais e sons saem por Physics.emit (o servidor repassa ao cliente).
 
 local Physics = {}
 
@@ -40,6 +40,22 @@ Physics.C = {
 	ballRadius = 9.5,
 }
 
+-- Recarga de cada poder (POWER_COOLDOWNS do config.js)
+Physics.Cooldowns = {
+	cannon = 8,
+	sprint = 12,
+	phantom = 12,
+	vision = 16,
+	curve = 12,
+	twoOne = 18,
+	snakeTackle = 20,
+	control = 10,
+	eagle = 11,
+	sniper = 14,
+	shadow = 15,
+	ego = 18,
+} :: { [string]: number }
+
 export type Body = {
 	x: number,
 	y: number,
@@ -59,17 +75,64 @@ export type Player = Body & {
 	kickRingTimer: number,
 	ignoreBallCollisionFrames: number,
 	tackleStaggerTimer: number,
+	-- poderes
+	powerCooldown: number,
+	powerEffect: string?,
+	powerEffectTimer: number,
+	nextKickPower: number,
+	nextKickReach: number,
+	dashTimer: number,
+	snakeLungeTimer: number,
+	twoOneRunTimer: number,
+	ghostCutTimer: number,
+	phantomDribbleTimer: number,
+	phantomDirectionX: number,
+	phantomDirectionY: number,
+	controlPulseTimer: number,
+	webSnareTimer: number,
+	visionPassesLeft: number,
+	ghostDodgeUsed: boolean,
+	ghostDodgeSuccess: boolean,
 }
+
+export type Flight = { startX: number, startY: number, cx: number, cy: number, elapsed: number, duration: number, completed: boolean }
 
 export type Ball = Body & {
 	dribbleLockTimer: number,
 	dribbleLockOwner: Player?,
 	passTarget: Player?,
+	passSource: Player?,
 	passExpiry: number,
+	powerShotTimer: number,
+	sniperShotTimer: number,
+	curveTimer: number,
+	curveSide: number,
+	curveRate: number,
+	elevation: number,
+	sombreroTimer: number,
+	sombreroDuration: number,
+	sombreroDefender: Player?,
+	beeAuraTimer: number,
+	pistolTrailTimer: number,
+	visionFlight: Flight?,
+	curveImpact: boolean, -- marcado quando a curva bate em parede/trave
 }
 
 export type Post = { x: number, y: number, radius: number }
 export type Segment = { x1: number, y1: number, x2: number, y2: number, rest: number }
+
+-- Saída de efeitos: (tipo, dados). Tipos: "spark" {x,y,color,count,scale} e "sound" {name}
+Physics.emit = function(_kind: string, _data: { [string]: any }) end
+
+local function spark(x: number, y: number, color: string?, count: number?, scale: number?)
+	Physics.emit("spark", { x = x, y = y, color = color or "#ffffff", count = count or 7, scale = scale or 1 })
+end
+Physics.spark = spark
+
+local function sound(name: string)
+	Physics.emit("sound", { name = name })
+end
+Physics.sound = sound
 
 local C = Physics.C
 local P = Physics.Pitch
@@ -98,19 +161,50 @@ function Physics.newPlayer(id: number, x: number, y: number, isHuman: boolean, i
 		kickRingTimer = 0,
 		ignoreBallCollisionFrames = 0,
 		tackleStaggerTimer = 0,
+		powerCooldown = 0,
+		powerEffect = nil,
+		powerEffectTimer = 0,
+		nextKickPower = 1,
+		nextKickReach = 1,
+		dashTimer = 0,
+		snakeLungeTimer = 0,
+		twoOneRunTimer = 0,
+		ghostCutTimer = 0,
+		phantomDribbleTimer = 0,
+		phantomDirectionX = if isHome then 1 else -1,
+		phantomDirectionY = 0,
+		controlPulseTimer = 0,
+		webSnareTimer = 0,
+		visionPassesLeft = 0,
+		ghostDodgeUsed = false,
+		ghostDodgeSuccess = false,
 	}
 end
 
+-- Player.reset()
 function Physics.resetPlayer(p: Player, x: number, y: number)
 	p.x, p.y, p.vx, p.vy = x, y, 0, 0
 	p.kickCooldownTimer = 0
 	p.kickRingTimer = 0
 	p.ignoreBallCollisionFrames = 0
+	p.dashTimer = 0
+	p.snakeLungeTimer = 0
+	p.twoOneRunTimer = 0
+	p.powerEffect = nil
+	p.powerEffectTimer = 0
+	p.ghostCutTimer = 0
+	p.phantomDribbleTimer = 0
 	p.tackleStaggerTimer = 0
+	p.controlPulseTimer = 0
+	p.webSnareTimer = 0
+	p.nextKickPower = 1
+	p.nextKickReach = 1
+	p.ghostDodgeUsed = false
+	p.ghostDodgeSuccess = false
 end
 
 function Physics.newBall(x: number, y: number): Ball
-	return {
+	local b: Ball = {
 		x = x,
 		y = y,
 		vx = 0,
@@ -120,16 +214,43 @@ function Physics.newBall(x: number, y: number): Ball
 		dribbleLockTimer = 0,
 		dribbleLockOwner = nil,
 		passTarget = nil,
+		passSource = nil,
 		passExpiry = 0,
+		powerShotTimer = 0,
+		sniperShotTimer = 0,
+		curveTimer = 0,
+		curveSide = 1,
+		curveRate = 0,
+		elevation = 0,
+		sombreroTimer = 0,
+		sombreroDuration = 0.72,
+		sombreroDefender = nil,
+		beeAuraTimer = 0,
+		pistolTrailTimer = 0,
+		visionFlight = nil,
+		curveImpact = false,
 	}
+	return b
 end
 
+-- Ball.reset()
 function Physics.resetBall(b: Ball, x: number, y: number)
 	b.x, b.y, b.vx, b.vy = x, y, 0, 0
 	b.dribbleLockTimer = 0
 	b.dribbleLockOwner = nil
 	b.passTarget = nil
+	b.passSource = nil
 	b.passExpiry = 0
+	b.powerShotTimer = 0
+	b.sniperShotTimer = 0
+	b.curveTimer = 0
+	b.elevation = 0
+	b.sombreroTimer = 0
+	b.sombreroDefender = nil
+	b.beeAuraTimer = 0
+	b.pistolTrailTimer = 0
+	b.visionFlight = nil
+	b.curveImpact = false
 end
 
 -- Traves (GoalPost) nas quatro pontas dos gols
@@ -167,6 +288,31 @@ Physics.NetSegments = {
 } :: { Segment }
 
 ---------------------------------------------------------------------------
+-- Geometria auxiliar
+---------------------------------------------------------------------------
+
+function Physics.pointSegmentDistance(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number
+	local dx, dy = x2 - x1, y2 - y1
+	local lenSq = dx * dx + dy * dy
+	local t = if lenSq > 0 then math.clamp(((px - x1) * dx + (py - y1) * dy) / lenSq, 0, 1) else 0
+	return hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+end
+
+-- isBallControlledBy()
+function Physics.isBallControlledBy(p: Player, b: Ball): boolean
+	if p.tackleStaggerTimer > 0 then
+		return false
+	end
+	local close = hypot(b.x - p.x, b.y - p.y) <= p.radius + b.radius + 9
+	return close and hypot(b.vx - p.vx, b.vy - p.vy) <= 7.5
+end
+
+-- isBallReceivedBy()
+function Physics.isBallReceivedBy(p: Player, b: Ball): boolean
+	return hypot(b.x - p.x, b.y - p.y) <= p.radius + b.radius + 9 and hypot(b.vx - p.vx, b.vy - p.vy) <= 8.5
+end
+
+---------------------------------------------------------------------------
 -- Colisões
 ---------------------------------------------------------------------------
 
@@ -195,7 +341,7 @@ function Physics.resolveCircleCollision(c1: Body, c2: Body, restitution: number)
 	end
 end
 
--- Retorna true quando houve choque (o servidor usa para som/faísca)
+-- resolveCirclePostCollision(): na bola gera faísca, som da trave e encerra a curva
 function Physics.resolveCirclePostCollision(circle: Body, post: Post, restitution: number): boolean
 	local dx = circle.x - post.x
 	local dy = circle.y - post.y
@@ -210,6 +356,15 @@ function Physics.resolveCirclePostCollision(circle: Body, post: Post, restitutio
 		if dot < 0 then
 			circle.vx -= (1 + restitution) * dot * nx
 			circle.vy -= (1 + restitution) * dot * ny
+			if circle.mass <= 1.5 then
+				spark(post.x + nx * post.radius, post.y + ny * post.radius)
+				local b = circle :: any
+				if b.curveTimer and b.curveTimer > 0 then
+					b.curveTimer = 0
+					b.curveImpact = true
+				end
+				sound("post")
+			end
 			return true
 		end
 	end
@@ -251,10 +406,37 @@ end
 -- Player.update / resolveStadiumBounds
 ---------------------------------------------------------------------------
 
+local function dec(v: number, dt: number): number
+	return if v > 0 then math.max(0, v - dt) else v
+end
+
 function Physics.updatePlayer(p: Player, dt: number)
-	if p.tackleStaggerTimer > 0 then
-		p.tackleStaggerTimer = math.max(0, p.tackleStaggerTimer - dt)
+	p.powerCooldown = dec(p.powerCooldown, dt)
+	if p.powerEffectTimer > 0 then
+		p.powerEffectTimer = math.max(0, p.powerEffectTimer - dt)
+		if p.powerEffectTimer == 0 then
+			local e = p.powerEffect
+			if e == "vision" then
+				p.powerCooldown = Physics.Cooldowns.vision
+			elseif e == "eagle" then
+				p.nextKickReach = 1
+				p.powerCooldown = Physics.Cooldowns.eagle
+			elseif e == "sniper" then
+				p.powerCooldown = Physics.Cooldowns.sniper
+			elseif e == "curve" then
+				p.powerCooldown = math.round(Physics.Cooldowns.curve * 0.45)
+			end
+			p.powerEffect = nil
+		end
 	end
+	p.controlPulseTimer = dec(p.controlPulseTimer, dt)
+	p.webSnareTimer = dec(p.webSnareTimer, dt)
+	p.dashTimer = dec(p.dashTimer, dt)
+	p.snakeLungeTimer = dec(p.snakeLungeTimer, dt)
+	p.twoOneRunTimer = dec(p.twoOneRunTimer, dt)
+	p.tackleStaggerTimer = dec(p.tackleStaggerTimer, dt)
+	p.ghostCutTimer = dec(p.ghostCutTimer, dt)
+	p.phantomDribbleTimer = dec(p.phantomDribbleTimer, dt)
 	if p.kickCooldownTimer > 0 then
 		p.kickCooldownTimer -= dt
 	end
@@ -269,7 +451,13 @@ function Physics.updatePlayer(p: Player, dt: number)
 	p.vy *= C.dampingPlayer
 
 	local speed = hypot(p.vx, p.vy)
-	local maxSpeed = C.playerMaxSpeed
+	local e = p.powerEffect
+	local maxSpeed = if p.webSnareTimer > 0 then 0.55
+		elseif p.snakeLungeTimer > 0 then 9.6
+		elseif p.dashTimer > 0 then 8.8
+		elseif p.twoOneRunTimer > 0 then 7.15
+		elseif p.ghostCutTimer > 0 then 5.3
+		else C.playerMaxSpeed * (if e == "sprint" then 1.32 elseif e == "ego" then 1.28 elseif e == "vision" then 1.20 else 1)
 	if speed > maxSpeed then
 		p.vx = (p.vx / speed) * maxSpeed
 		p.vy = (p.vy / speed) * maxSpeed
@@ -300,24 +488,35 @@ end
 -- Ball.update / enforceHardBounds
 ---------------------------------------------------------------------------
 
+local function endCurve(b: Ball)
+	if b.curveTimer > 0 then
+		b.curveTimer = 0
+		b.curveImpact = true
+	end
+end
+
 function Physics.enforceHardBounds(b: Ball)
 	if b.y - b.radius < P.top then
 		b.y = P.top + b.radius
 		b.vy = math.abs(b.vy) * C.restitutionWall
+		endCurve(b)
 	end
 	if b.y + b.radius > P.bottom then
 		b.y = P.bottom - b.radius
 		b.vy = -math.abs(b.vy) * C.restitutionWall
+		endCurve(b)
 	end
 	local insideGoalY = b.y >= G.topY and b.y <= G.bottomY
 	if not insideGoalY then
 		if b.x - b.radius < P.left then
 			b.x = P.left + b.radius
 			b.vx = math.abs(b.vx) * C.restitutionWall
+			endCurve(b)
 		end
 		if b.x + b.radius > P.right then
 			b.x = P.right - b.radius
 			b.vx = -math.abs(b.vx) * C.restitutionWall
+			endCurve(b)
 		end
 	else
 		local leftNetX = P.left - G.depth
@@ -340,24 +539,44 @@ function Physics.enforceHardBounds(b: Ball)
 end
 
 function Physics.updateBall(b: Ball)
+	local dt = Physics.DT
+	if b.sombreroTimer > 0 then
+		b.sombreroTimer = math.max(0, b.sombreroTimer - dt)
+		local t = 1 - (b.sombreroTimer / b.sombreroDuration)
+		b.elevation = math.sin(t * math.pi) * 42
+		if b.sombreroTimer == 0 then
+			b.elevation = 0
+			b.sombreroDefender = nil
+			spark(b.x, b.y, "#facc15", 9, 0.8)
+		end
+	else
+		b.elevation = 0
+	end
+	b.beeAuraTimer = dec(b.beeAuraTimer, dt)
 	if b.dribbleLockTimer > 0 then
-		b.dribbleLockTimer = math.max(0, b.dribbleLockTimer - Physics.DT)
+		b.dribbleLockTimer = math.max(0, b.dribbleLockTimer - dt)
 		if b.dribbleLockTimer == 0 then
 			b.dribbleLockOwner = nil
 		end
 	end
-	if b.passExpiry > 0 then
-		b.passExpiry = math.max(0, b.passExpiry - Physics.DT)
-		if b.passExpiry == 0 then
-			b.passTarget = nil
-		end
+	if b.curveTimer > 0 then
+		b.curveTimer = math.max(0, b.curveTimer - dt)
+		local angle = b.curveSide * b.curveRate / 60
+		local cos, sin = math.cos(angle), math.sin(angle)
+		local ovx, ovy = b.vx, b.vy
+		b.vx = ovx * cos - ovy * sin
+		b.vy = ovx * sin + ovy * cos
 	end
+	b.powerShotTimer = dec(b.powerShotTimer, dt)
+	b.sniperShotTimer = dec(b.sniperShotTimer, dt)
 	b.vx *= C.dampingBall
 	b.vy *= C.dampingBall
+
 	local speed = hypot(b.vx, b.vy)
-	if speed > C.ballMaxSpeed then
-		b.vx = (b.vx / speed) * C.ballMaxSpeed
-		b.vy = (b.vy / speed) * C.ballMaxSpeed
+	local maxSpeed = if b.curveTimer > 0 then C.ballMaxSpeed * 1.48 elseif b.powerShotTimer > 0 then C.ballMaxSpeed * 1.4 else C.ballMaxSpeed
+	if speed > maxSpeed then
+		b.vx = (b.vx / speed) * maxSpeed
+		b.vy = (b.vy / speed) * maxSpeed
 	end
 	if speed < 0.02 then
 		b.vx, b.vy = 0, 0
@@ -365,31 +584,50 @@ function Physics.updateBall(b: Ball)
 	b.x += b.vx
 	b.y += b.vy
 	Physics.enforceHardBounds(b)
+	if b.pistolTrailTimer > 0 then
+		b.pistolTrailTimer = math.max(0, b.pistolTrailTimer - dt)
+		if hypot(b.vx, b.vy) > 4.2 and math.random() < 0.72 then
+			spark(b.x, b.y, if math.random() < 0.4 then "#fde047" else "#f97316", 1, 0.85)
+		end
+	end
 end
 
 ---------------------------------------------------------------------------
--- Player.tryKick (sem poderes nesta etapa)
+-- Player.tryKick (a Curva Impossível é lançada pelo módulo de poderes)
 ---------------------------------------------------------------------------
 
-function Physics.tryKick(p: Player, b: Ball, inputX: number, inputY: number, isPass: boolean, target: Player?): boolean
+export type KickOpts = { isPass: boolean?, target: Player?, curveLauncher: ((Player, boolean, Player?) -> boolean)? }
+
+function Physics.tryKick(p: Player, b: Ball, inputX: number, inputY: number, opts: KickOpts?): boolean
+	local o: KickOpts = opts or {}
+	local isPass = o.isPass == true
+	local target = o.target
 	if p.kickCooldownTimer > 0 then
 		return false
 	end
+	local curvedKick = p.powerEffect == "curve"
 	local dx = b.x - p.x
 	local dy = b.y - p.y
 	local dist = hypot(dx, dy)
-	local reach = p.radius + b.radius + C.kickReachMargin
+	if curvedKick and dist <= p.radius + b.radius + 56 and o.curveLauncher then
+		return o.curveLauncher(p, isPass, target)
+	end
+	local hasEagleReach = p.powerEffect == "eagle" or p.nextKickReach > 1.05
+	local reach = if hasEagleReach then p.radius + b.radius + 36 else p.radius + b.radius + C.kickReachMargin
 	if dist > reach then
 		return false
 	end
 
+	b.visionFlight = nil
 	p.kickRingTimer = 0.15
 	p.kickCooldownTimer = C.kickCooldown
 	if isPass then
 		b.passTarget = target
+		b.passSource = p
 		b.passExpiry = 2.8
 	else
 		b.passTarget = nil
+		b.passSource = nil
 		b.passExpiry = 0
 	end
 	p.ignoreBallCollisionFrames = 4
@@ -416,7 +654,7 @@ function Physics.tryKick(p: Player, b: Ball, inputX: number, inputY: number, isP
 	elseif hypot(inputX, inputY) > 0.1 then
 		local il = hypot(inputX, inputY)
 		local inX, inY = inputX / il, inputY / il
-		local contactWeight = 0.70
+		local contactWeight = if curvedKick then 0.30 else 0.70
 		nx = nx * contactWeight + inX * (1 - contactWeight)
 		ny = ny * contactWeight + inY * (1 - contactWeight)
 		local cl = hypot(nx, ny)
@@ -432,13 +670,80 @@ function Physics.tryKick(p: Player, b: Ball, inputX: number, inputY: number, isP
 	b.x = p.x + nx * targetDist
 	b.y = p.y + ny * targetDist
 
-	-- 2. velocidade resultante
-	local power = C.kickPower * (if isPass then 0.9 else 1)
+	-- 2. força do chute (Ego, Instinto de Artilheiro e Chute de Pistola)
+	local inOffensiveZone = if p.isHome then p.x > P.centerX - 30 else p.x < P.centerX + 30
+	local dangerDist = math.max(195, P.width * 0.25)
+	local inDangerZone = if p.isHome then p.x > P.right - dangerDist else p.x < P.left + dangerDist
+	local isSniperShot = p.powerEffect == "sniper" and not isPass and inOffensiveZone
+	local kickMultiplier = p.nextKickPower
+	local power = C.kickPower * kickMultiplier * (if isPass then 0.9 else 1)
+
+	if p.powerEffect == "ego" then
+		power *= 1.36
+		b.powerShotTimer = math.max(b.powerShotTimer, 0.45)
+	end
+	if isSniperShot then
+		local goalX = if p.isHome then P.right + 12 else P.left - 12
+		local cornerOffset = if b.y >= P.centerY then -42 else 42
+		local aimX = goalX - b.x
+		local aimY = (P.centerY + cornerOffset) - b.y
+		local aimLen = hypot(aimX, aimY)
+		if aimLen == 0 then
+			aimLen = 1
+		end
+		local gx, gy = aimX / aimLen, aimY / aimLen
+		if nx * gx + ny * gy > -0.15 then
+			nx = nx * 0.45 + gx * 0.55
+			ny = ny * 0.45 + gy * 0.55
+			local nl = hypot(nx, ny)
+			if nl == 0 then
+				nl = 1
+			end
+			nx /= nl
+			ny /= nl
+		end
+		power *= if inDangerZone then 1.52 else 1.28
+		b.powerShotTimer = math.max(b.powerShotTimer, 0.85)
+		b.sniperShotTimer = 0.85
+	end
+
 	b.vx = nx * power
 	b.vy = ny * power
+	if kickMultiplier > 1.5 and not isSniperShot and not isPass then
+		-- playPistolAnimation(): rastro de projétil e faíscas no cano
+		b.pistolTrailTimer = 0.85
+		Physics.emit("pistol", { x = p.x, y = p.y, dx = nx, dy = ny })
+	end
+	if kickMultiplier > 1.5 or isSniperShot then
+		b.powerShotTimer = math.max(b.powerShotTimer, 0.9)
+		sound("cannon")
+	end
+	if hasEagleReach and p.powerEffect == "eagle" then
+		if dist > p.radius + b.radius + 6 then
+			p.vx += nx * 2.4
+			p.vy += ny * 2.4
+		end
+		spark(b.x, b.y, "#38bdf8", 11, 1.15)
+		p.powerEffect = nil
+		p.powerEffectTimer = 0
+		p.powerCooldown = Physics.Cooldowns.eagle
+	end
+	if p.powerEffect == "sniper" and isSniperShot then
+		spark(b.x, b.y, "#fb7185", 14, 1.35)
+		p.powerEffect = nil
+		p.powerEffectTimer = 0
+		p.powerCooldown = Physics.Cooldowns.sniper
+	end
+	p.nextKickPower = 1
+	p.nextKickReach = 1
 
 	p.vx -= nx * 0.5
 	p.vy -= ny * 0.5
+
+	spark(b.x, b.y)
+	if kickMultiplier <= 1.5 and not isSniperShot then
+		sound(if isPass then "pass" else "kick")
+	end
 	return true
 end
 
@@ -446,8 +751,11 @@ end
 -- updatePlayerDribbleControl (js/skills/powers.js)
 ---------------------------------------------------------------------------
 
-function Physics.dribbleControl(p: Player, b: Ball, moveX: number, moveY: number, kickHeld: boolean)
-	if p.tackleStaggerTimer > 0 then
+function Physics.dribbleControl(p: Player, b: Ball, moveX: number, moveY: number, kickHeld: boolean, blocked: boolean?)
+	if blocked or p.tackleStaggerTimer > 0 or p.powerEffect == "phantom" then
+		return
+	end
+	if b.curveTimer > 0 or b.powerShotTimer > 0 then
 		return
 	end
 	if b.dribbleLockTimer > 0 and b.dribbleLockOwner == p then
@@ -486,6 +794,11 @@ end
 
 -- Movimento do jogador humano a partir das teclas (-1, 0, 1)
 function Physics.applyMovement(p: Player, moveX: number, moveY: number): (number, number)
+	if p.webSnareTimer > 0 then
+		p.vx *= 0.25
+		p.vy *= 0.25
+		return 0, 0
+	end
 	if moveX ~= 0 and moveY ~= 0 then
 		local inv = 1 / math.sqrt(2)
 		moveX *= inv
@@ -496,8 +809,9 @@ function Physics.applyMovement(p: Player, moveX: number, moveY: number): (number
 		p.facingX = moveX / len
 		p.facingY = moveY / len
 	end
-	p.vx += moveX * C.playerAcceleration
-	p.vy += moveY * C.playerAcceleration
+	local accelMult = if p.twoOneRunTimer > 0 then 1.52 elseif p.powerEffect == "ego" then 1.26 else 1.0
+	p.vx += moveX * C.playerAcceleration * accelMult
+	p.vy += moveY * C.playerAcceleration * accelMult
 	return moveX, moveY
 end
 

@@ -16,6 +16,7 @@ local Client = UI.Parent
 local Router = require(Client:WaitForChild("Router"))
 local State = require(Client:WaitForChild("State"))
 local Controls = require(Client:WaitForChild("Controls"))
+local Effects = require(Client:WaitForChild("Effects"))
 
 local Arena = {}
 
@@ -34,7 +35,35 @@ local function circle(parent: Instance, d: number, color: string, alpha: number?
 	return f
 end
 
-type PlayerView = { root: Frame, ring: UIStroke, ringFrame: Frame, idle: Frame, disc: Frame, number: TextLabel }
+type PlayerView = { root: Frame, ring: UIStroke, ringFrame: Frame, idle: Frame, disc: Frame, number: TextLabel, aura: Frame, auraStroke: UIStroke, glow: Frame }
+
+-- Cor de cada estado de habilidade (códigos enviados pelo servidor)
+local MODE_COLORS = {
+	[1] = "#f43f5e", -- Speedster
+	[2] = "#f59e0b", -- Despertar do Ego
+	[3] = "#f9a8d4", -- Visão de Campo
+	[4] = "#38bdf8", -- Salto de Águia
+	[5] = "#fb7185", -- Instinto de Artilheiro
+	[6] = "#38bdf8", -- Curva armada
+	[7] = "#facc15", -- Drible da Abelha
+	[8] = "#a855f7", -- Bote da Serpente
+	[9] = "#c084fc", -- preso na WEB
+	[10] = "#22d3ee", -- Toque e Passa
+	[11] = "#fb923c", -- Chute de Pistola armado
+	[12] = "#34d399", -- Domínio Perfeito
+} :: { [number]: string }
+
+-- rastro deixado no chão por quem está em arrancada
+local MODE_TRAIL = { [1] = true, [2] = true, [7] = true, [8] = true, [10] = true } :: { [number]: boolean }
+
+local BALL_COLORS = {
+	[1] = "#fde047",
+	[2] = "#38bdf8",
+	[3] = "#fb7185",
+	[4] = "#fb923c",
+	[5] = "#facc15",
+	[6] = "#f9a8d4",
+} :: { [number]: string }
 
 -- Player.draw(): sombra, anel, disco com relevo, borda escura e número
 local function playerView(parent: Instance, color: string, number: number): PlayerView
@@ -42,6 +71,12 @@ local function playerView(parent: Instance, color: string, number: number): Play
 	local root = Kit.box({ AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(R * 2 + 14, R * 2 + 14), ZIndex = 5, Parent = parent })
 	local shadow = circle(root, (R + 1) * 2, "#000000", 0.4, 1)
 	shadow.Position = UDim2.new(0.5, 0, 0.5, 3)
+	-- aura das habilidades (brilho suave + anel colorido)
+	local glow = circle(root, (R + 12) * 2, "#ffffff", 0, 1)
+	glow.Visible = false
+	local aura = circle(root, (R + 8) * 2, "#ffffff", 0, 2)
+	local auraStroke = Kit.stroke(aura, "#ffffff", 3, 0.9) :: UIStroke
+	aura.Visible = false
 	-- anel discreto (sem chute) e anel de chute com brilho
 	local idle = circle(root, (R + 1.5) * 2, "#ffffff", 0, 2)
 	Kit.stroke(idle, "#ffffff", 1.5, 0.2)
@@ -55,10 +90,10 @@ local function playerView(parent: Instance, color: string, number: number): Play
 	Kit.stroke(disc, "#181b20", 3.2, 1)
 	local num = Kit.text({ text = tostring(number), size = math.floor(R * 0.95), weight = 800, color = "#ffffff", x = "Center" }, { Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = disc })
 	Kit.new("UIStroke", { Color = Kit.hex("#0f1419"), Transparency = 0.15, Thickness = 2.4 / 2, Parent = num })
-	return { root = root, ring = ring, ringFrame = ringFrame, idle = idle, disc = disc, number = num }
+	return { root = root, ring = ring, ringFrame = ringFrame, idle = idle, disc = disc, number = num, aura = aura, auraStroke = auraStroke, glow = glow }
 end
 
-type BallView = { root: Frame, trail: { Frame } }
+type BallView = { root: Frame, trail: { Frame }, body: Frame, shadow: Frame, halo: Frame, haloStroke: UIStroke }
 
 -- Ball.draw(): sombra deslocada, rastro, bola com degradê, contorno e miolo escuro
 local function ballView(parent: Instance): BallView
@@ -72,11 +107,18 @@ local function ballView(parent: Instance): BallView
 	local root = Kit.box({ AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(R * 2 + 8, R * 2 + 8), ZIndex = 7, Parent = parent })
 	local shadow = circle(root, R * 2, "#000000", 0.35, 1)
 	shadow.Position = UDim2.new(0.5, 2, 0.5, 3)
-	local ball = circle(root, R * 2, "#f8fafc", 1, 2)
+	-- corpo da bola separado da sombra: no chapéu (Drible da Abelha) ele sobe e a sombra fica no chão
+	local body = Kit.box({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(R * 2, R * 2), ZIndex = 2, Parent = root })
+	local scale = Kit.new("UIScale", { Parent = body })
+	scale.Name = "Lift"
+	local halo = circle(body, R * 2 + 10, "#ffffff", 0, 1)
+	local haloStroke = Kit.stroke(halo, "#ffffff", 3, 0.85) :: UIStroke
+	halo.Visible = false
+	local ball = circle(body, R * 2, "#f8fafc", 1, 2)
 	Kit.gradient(ball, { { 0, "#ffffff" }, { 0.6, "#e2e8f0" }, { 1, "#94a3b8" } }, 135)
 	Kit.stroke(ball, "#334155", 1.8, 1)
 	circle(ball, R * 2 * 0.32, "#1e293b", 1, 3)
-	return { root = root, trail = trail }
+	return { root = root, trail = trail, body = body, shadow = shadow, halo = halo, haloStroke = haloStroke }
 end
 
 function Arena.create(): Router.Screen
@@ -112,6 +154,38 @@ function Arena.create(): Router.Screen
 	local entities = Kit.box({ Name = "Entities", Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = canvas })
 	local views: { PlayerView } = {}
 	local ball = ballView(entities)
+
+	-- teias WEB desenhadas com quadros (anel externo, anel interno e 4 fios cruzados)
+	local webLayer = Kit.box({ Name = "Webs", Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = canvas })
+	type WebView = { root: Frame, strokes: { UIStroke }, lines: { Frame } }
+	local webViews: { WebView } = {}
+	local function webView(): WebView
+		local r = Kit.box({ AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(108, 108), Visible = false, ZIndex = 4, Parent = webLayer })
+		local strokes = {}
+		local outer = circle(r, 108, "#e0f2fe", 0.08, 4)
+		table.insert(strokes, Kit.stroke(outer, "#e0f2fe", 2, 0.85) :: UIStroke)
+		local inner = circle(r, 54, "#ffffff", 0, 4)
+		table.insert(strokes, Kit.stroke(inner, "#c4b5fd", 1.5, 0.8) :: UIStroke)
+		local core = circle(r, 20, "#ffffff", 0, 4)
+		table.insert(strokes, Kit.stroke(core, "#e0f2fe", 1.5, 0.8) :: UIStroke)
+		local lines = {}
+		for i = 0, 3 do
+			local l = Kit.fill("#e0f2fe", 0.75, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(108, 1.6), Rotation = i * 45, ZIndex = 4, Parent = r })
+			table.insert(lines, l)
+		end
+		return { root = r, strokes = strokes, lines = lines }
+	end
+
+	-- prévia da Curva Impossível / Visão de Campo: pontinhos ao longo do caminho
+	local previewDots: { Frame } = {}
+	for i = 1, 16 do
+		local dot = circle(entities, 5, "#38bdf8", 0.85, 4)
+		dot.Visible = false
+		previewDots[i] = dot
+	end
+
+	local fxLayer = Kit.box({ Name = "Faiscas", Size = UDim2.fromScale(1, 1), ZIndex = 9, Parent = canvas })
+	Effects.attach(fxLayer)
 
 	local snaps: { Snap } = {}
 	local clockOffset: number? = nil -- relógio local - tempo do servidor (em ticks)
@@ -156,6 +230,11 @@ function Arena.create(): Router.Screen
 		end
 	end
 	Remotes.unreliable("SimState").OnClientEvent:Connect(onState)
+	Remotes.event("SimEvent").OnClientEvent:Connect(function(list: any)
+		if running then
+			Effects.handle(list)
+		end
+	end)
 	Remotes.event("SimNotice").OnClientEvent:Connect(function(msg: any)
 		if typeof(msg) == "string" then
 			Router.toast(msg)
@@ -186,18 +265,35 @@ function Arena.create(): Router.Screen
 			return A[i] + (B[i] - A[i]) * t
 		end
 
-		-- bola
+		-- bola (altura do chapéu, rastro colorido pelo estado do chute)
 		local bx, by = lerp(2), lerp(3)
+		local elevation = lerp(6)
+		local bmode = B[7] or 0
 		ball.root.Position = UDim2.fromOffset(bx, by)
+		ball.body.Position = UDim2.new(0.5, 0, 0.5, -elevation)
+		local lift = ball.body:FindFirstChild("Lift") :: UIScale?
+		if lift then
+			lift.Scale = 1 + elevation / 70
+		end
+		ball.shadow.BackgroundTransparency = 1 - 0.35 * (1 - math.min(elevation, 40) / 60)
+		local ballColor = BALL_COLORS[bmode]
+		if bmode == 2 then
+			ballColor = if (os.clock() * 8) % 2 < 1 then "#38bdf8" else "#a855f7"
+		end
+		ball.halo.Visible = ballColor ~= nil
+		if ballColor then
+			ball.haloStroke.Color = Color3.fromHex(ballColor)
+		end
 		local speed = math.sqrt(B[4] * B[4] + B[5] * B[5])
-		if speed > 4 then
-			table.insert(trailPts, Vector2.new(bx, by))
+		if speed > 4 or (bmode > 0 and speed > 1.5) then
+			table.insert(trailPts, Vector2.new(bx, by - elevation))
 			if #trailPts > 5 then
 				table.remove(trailPts, 1)
 			end
 		elseif #trailPts > 0 then
 			table.remove(trailPts, 1)
 		end
+		local trailColor = Color3.fromHex(ballColor or "#ffffff")
 		for i, f in ball.trail do
 			local pt = trailPts[i]
 			if pt then
@@ -205,25 +301,103 @@ function Arena.create(): Router.Screen
 				f.Visible = true
 				f.Position = UDim2.fromOffset(pt.X, pt.Y)
 				f.Size = UDim2.fromOffset(Physics.C.ballRadius * 2 * (0.3 + 0.6 * progress), Physics.C.ballRadius * 2 * (0.3 + 0.6 * progress))
-				f.BackgroundTransparency = 1 - 0.14 * progress
+				f.BackgroundColor3 = trailColor
+				f.BackgroundTransparency = 1 - (if ballColor then 0.4 else 0.14) * progress
 			else
 				f.Visible = false
 			end
 		end
 
-		-- jogadores
+		-- jogadores (posição, anel de chute e aura da habilidade)
+		local pulse = 0.5 + 0.5 * math.sin(os.clock() * 9)
 		for i, v in views do
-			local base = 6 + (i - 1) * 3
+			local base = 8 + (i - 1) * 4
 			if B[base] then
-				v.root.Position = UDim2.fromOffset(lerp(base), lerp(base + 1))
+				local px, py = lerp(base), lerp(base + 1)
+				v.root.Position = UDim2.fromOffset(px, py)
 				local kicking = B[base + 2] == 1
 				v.ringFrame.Visible = kicking
 				v.idle.Visible = not kicking
+				local mode = B[base + 3] or 0
+				local color = MODE_COLORS[mode]
+				v.aura.Visible = color ~= nil
+				v.glow.Visible = color ~= nil
+				if color then
+					local c3 = Color3.fromHex(color)
+					v.auraStroke.Color = c3
+					v.auraStroke.Transparency = 0.15 + 0.35 * pulse
+					v.glow.BackgroundColor3 = c3
+					v.glow.BackgroundTransparency = 0.72 + 0.12 * pulse
+					if MODE_TRAIL[mode] and math.random() < 0.6 then
+						Effects.spark(px, py, color, 1, 0.7)
+					end
+				end
 			end
+		end
+
+		-- teias WEB
+		local webStart = 8 + #views * 4
+		local webCount = B[webStart] or 0
+		for i = 1, math.max(webCount, #webViews) do
+			local wv = webViews[i]
+			if i <= webCount then
+				if not wv then
+					wv = webView()
+					webViews[i] = wv
+				end
+				local o = webStart + 1 + (i - 1) * 4
+				local radius, caught = B[o + 2], B[o + 3] == 1
+				wv.root.Visible = true
+				wv.root.Position = UDim2.fromOffset(B[o], B[o + 1])
+				wv.root.Size = UDim2.fromOffset(radius * 2, radius * 2)
+				wv.root.Rotation = os.clock() * 25 % 360
+				local color = Color3.fromHex(if caught then "#c084fc" else "#e0f2fe")
+				for _, st in wv.strokes do
+					st.Color = color
+				end
+				for _, l in wv.lines do
+					l.Size = UDim2.fromOffset(radius * 2, 1.6)
+					l.BackgroundColor3 = color
+				end
+			elseif wv then
+				wv.root.Visible = false
+			end
+		end
+
+		-- prévia (1 = arco da curva, 2 = passe teleguiado da Visão)
+		local pi = webStart + 1 + webCount * 4
+		local kind = B[pi] or 0
+		local used = 0
+		if kind == 1 then
+			local n = 0
+			local idx = pi + 1
+			while B[idx] and B[idx + 1] and n < #previewDots do
+				n += 1
+				local dot = previewDots[n]
+				dot.Visible = true
+				dot.Position = UDim2.fromOffset(B[idx], B[idx + 1])
+				dot.BackgroundColor3 = Color3.fromHex(if n % 2 == 0 then "#a855f7" else "#38bdf8")
+				idx += 2
+			end
+			used = n
+		elseif kind == 2 and B[pi + 6] then
+			local x0, y0, cx, cy, x1, y1 = B[pi + 1], B[pi + 2], B[pi + 3], B[pi + 4], B[pi + 5], B[pi + 6]
+			for n = 1, 12 do
+				local tt = n / 13
+				local u = 1 - tt
+				local dot = previewDots[n]
+				dot.Visible = true
+				dot.Position = UDim2.fromOffset(u * u * x0 + 2 * u * tt * cx + tt * tt * x1, u * u * y0 + 2 * u * tt * cy + tt * tt * y1)
+				dot.BackgroundColor3 = Color3.fromHex("#f9a8d4")
+			end
+			used = 12
+		end
+		for n = used + 1, #previewDots do
+			previewDots[n].Visible = false
 		end
 	end
 
-	-- Celular: joystick à esquerda e botões CHUTE / PASSE à direita (só em telas de toque)
+	-- Celular: joystick à esquerda e botões CHUTE / PASSE / PODER à direita (só em telas de toque)
 	if UserInputService.TouchEnabled then
 		local pad = Kit.box({ Name = "TouchPad", Size = UDim2.fromScale(1, 1), ZIndex = 30, Parent = d })
 		local base = Kit.fill("#0f172a", 0.55, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(150, 570), Size = UDim2.fromOffset(170, 170), ZIndex = 30, Parent = pad })
@@ -286,6 +460,31 @@ function Arena.create(): Router.Screen
 				Controls.pass()
 			end
 		end)
+		local power = roundButton("PODER", 1020, 500, 92, false)
+		power.BackgroundColor3 = Kit.hex("#4c1d95")
+		local powerStroke = power:FindFirstChildOfClass("UIStroke")
+		if powerStroke then
+			powerStroke.Color = Kit.hex("#c084fc")
+		end
+		power.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then
+				Controls.power()
+			end
+		end)
+	else
+		-- computador: a mira da Curva Impossível segue o mouse sobre o campo
+		Controls.setAimProvider(function(): (number?, number?)
+			if not running or canvas.AbsoluteSize.X <= 0 then
+				return nil, nil
+			end
+			local m = UserInputService:GetMouseLocation()
+			local x = (m.X - canvas.AbsolutePosition.X) / canvas.AbsoluteSize.X * 1000
+			local y = (m.Y - canvas.AbsolutePosition.Y) / canvas.AbsoluteSize.Y * 600
+			if x < -100 or x > 1100 or y < -100 or y > 700 then
+				return nil, nil
+			end
+			return x, y
+		end)
 	end
 
 	RunService.RenderStepped:Connect(function()
@@ -300,6 +499,7 @@ function Arena.create(): Router.Screen
 			buildPlayers()
 			table.clear(snaps)
 			table.clear(trailPts)
+			Effects.clear()
 			clockOffset = nil
 			running = true
 			root.Visible = true

@@ -153,7 +153,7 @@ end
 
 local SHOP_CATEGORIES = { shirts = true, powers = true, cards = true, avatars = true }
 
--- Loja/inventário: só visual nesta etapa. O servidor já valida o formato do pedido.
+-- Loja/inventário: o servidor valida o pedido, o preço e a posse do item.
 local function shopAction(player: Player, action: any, category: any, itemId: any): Result
 	if typeof(action) ~= "string" or typeof(category) ~= "string" or typeof(itemId) ~= "string" then
 		return { ok = false, message = "Pedido inválido" }
@@ -164,7 +164,43 @@ local function shopAction(player: Player, action: any, category: any, itemId: an
 	if not SHOP_CATEGORIES[category] then
 		return { ok = false, message = "Categoria inválida" }
 	end
-	return { ok = false, message = "Loja e inventário serão ativados em breve" }
+	-- Etapa 3: poderes já podem ser comprados e equipados (o resto da loja vem na etapa 5)
+	if category ~= "powers" then
+		return { ok = false, message = "Esta parte da loja será ativada em breve" }
+	end
+	local item = Catalog.find(Catalog.Powers, itemId)
+	local profile = ProfileService.get(player)
+	if not item or not profile then
+		return { ok = false, message = "Item inválido" }
+	end
+	local owned = contains(profile.ownedPowers, item.id)
+	if action == "buy" then
+		if owned then
+			return { ok = false, message = "Você já tem este poder" }
+		end
+		if profile.coins < item.price then
+			return { ok = false, message = "Moedas insuficientes" }
+		end
+		profile.coins -= item.price
+		table.insert(profile.ownedPowers, item.id)
+		profile.equippedPower = item.id
+		ProfileService.replicate(player)
+		TrainingService.refreshHud(player)
+		return { ok = true, message = item.name .. " comprado e equipado!" }
+	elseif action == "equip" then
+		if not owned then
+			return { ok = false, message = "Compre o poder antes de equipar" }
+		end
+		profile.equippedPower = item.id
+	else
+		if profile.equippedPower ~= item.id then
+			return { ok = false, message = "Este poder não está equipado" }
+		end
+		profile.equippedPower = nil
+	end
+	ProfileService.replicate(player)
+	TrainingService.refreshHud(player)
+	return { ok = true }
 end
 
 local function claimMission(player: Player, tab: any, missionId: any): Result

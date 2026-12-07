@@ -17,8 +17,10 @@ Remotes.Functions = {
 
 Remotes.Events = {
 	"ProfileChanged", -- servidor -> cliente: Profile
-	"SimInput", -- cliente -> servidor: (moveX, moveY, kick, pass)
+	"SimInput", -- cliente -> servidor: (moveX, moveY, kick, pass, power, aimX?, aimY?)
 	"SimNotice", -- servidor -> cliente: aviso curto (texto)
+	"SimEvent", -- servidor -> cliente: lista de efeitos { k = "spark"|"sound"|"pistol"|"speedster", ... }
+	"SimHud", -- servidor -> cliente: { power, status, fill, ready, active } da barra de poder
 }
 
 -- Eventos não confiáveis (podem perder pacotes): estado da simulação ~30x/s

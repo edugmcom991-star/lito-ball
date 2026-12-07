@@ -11,6 +11,8 @@ local Client = UI.Parent
 local Router = require(Client:WaitForChild("Router"))
 local State = require(Client:WaitForChild("State"))
 local Controls = require(Client:WaitForChild("Controls"))
+local Effects = require(Client:WaitForChild("Effects"))
+local Remotes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Remotes"))
 
 local Hud = {}
 
@@ -154,7 +156,7 @@ function Hud.create(): Router.Screen
 	local function refreshPower()
 		local p = State.profile
 		local pw = if p.equippedPower then Catalog.find(Catalog.Powers, p.equippedPower) else nil
-		power.Visible = State.ui.matchRunning and pw ~= nil
+		power.Visible = State.ui.matchRunning
 		if pw then
 			powerName.Text = pw.name
 			powerIcon:Destroy()
@@ -206,6 +208,7 @@ function Hud.create(): Router.Screen
 				return
 			end
 			cdValue.Text = tostring(n)
+			Effects.sound("countdown")
 			cdValue.TextColor3 = Kit.hex("#fde047")
 			cdStroke.Color = Kit.hex("#facc15")
 			cdSubText.Text = sub
@@ -219,6 +222,7 @@ function Hud.create(): Router.Screen
 			return
 		end
 		cdValue.Text = "JÁ!"
+		Effects.sound("whistle")
 		cdValue.TextColor3 = Kit.hex("#4ade80")
 		cdStroke.Color = Kit.hex("#4ade80")
 		cdSubText.Text = "VALENDO!"
@@ -262,7 +266,37 @@ function Hud.create(): Router.Screen
 		end
 	end)
 	activateHit.Activated:Connect(function()
-		Router.toast("Poderes chegam na etapa 3")
+		Controls.power()
+	end)
+
+	-- barra de poder com o estado calculado pelo servidor (updatePowerHud do original)
+	local lastPower: string? = nil
+	Remotes.event("SimHud").OnClientEvent:Connect(function(h: any)
+		if typeof(h) ~= "table" or not State.ui.matchRunning then
+			return
+		end
+		local id = if typeof(h.power) == "string" then h.power else nil
+		local pw = if id then Catalog.find(Catalog.Powers, id) else nil
+		power.Visible = true
+		if id ~= lastPower then
+			lastPower = id
+			powerName.Text = if pw then pw.name else "Sem poder"
+			powerIcon:Destroy()
+			powerIcon = Kit.icon(if pw then (Catalog.SkillIcons[pw.id] or "icon-bolt") else "icon-bolt", 22, if pw then "#7dd3fc" else "#64748b", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = activate })
+		end
+		local fill = math.clamp(tonumber(h.fill) or 0, 0, 1)
+		meterFill.Size = UDim2.fromScale(fill, 1)
+		local status = if typeof(h.status) == "string" then h.status else ""
+		if h.ready == true then
+			status = "Pronto · Tecla " .. string.upper(State.profile.powerKey)
+		end
+		powerStatus.Text = status
+		local readyColor = if h.active == true then "#38bdf8" elseif h.ready == true then "#fbbf24" else "#475569"
+		activate.BackgroundColor3 = Kit.hex(readyColor)
+		local st = activate:FindFirstChildOfClass("UIStroke")
+		if st then
+			st.Color = Kit.hex(readyColor)
+		end
 	end)
 
 	local screen: any = {
