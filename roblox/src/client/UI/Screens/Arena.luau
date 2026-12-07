@@ -17,6 +17,7 @@ local Router = require(Client:WaitForChild("Router"))
 local State = require(Client:WaitForChild("State"))
 local Controls = require(Client:WaitForChild("Controls"))
 local Effects = require(Client:WaitForChild("Effects"))
+local Creatures = require(UI:WaitForChild("Creatures"))
 
 local Arena = {}
 
@@ -62,8 +63,12 @@ local BALL_COLORS = {
 	[3] = "#fb7185",
 	[4] = "#fb923c",
 	[5] = "#facc15",
-	[6] = "#f9a8d4",
+	[6] = "#ec4899",
 } :: { [number]: string }
+
+-- tamanho do rastro da bola por estado (curva e Visão deixam um rastro bem mais longo)
+local TRAIL_LEN = { [1] = 8, [2] = 18, [3] = 10, [4] = 10, [5] = 8, [6] = 16 } :: { [number]: number }
+local ELEVATION_VISUAL = 2.2 -- o chapéu da Abelha sobe mais na tela para ficar claro que passa por cima
 
 -- Player.draw(): sombra, anel, disco com relevo, borda escura e número
 local function playerView(parent: Instance, color: string, number: number): PlayerView
@@ -99,7 +104,7 @@ type BallView = { root: Frame, trail: { Frame }, body: Frame, shadow: Frame, hal
 local function ballView(parent: Instance): BallView
 	local R = Physics.C.ballRadius
 	local trail = {}
-	for i = 1, 5 do
+	for i = 1, 18 do
 		local t = circle(parent, R * 2, "#ffffff", 0, 6)
 		t.Visible = false
 		table.insert(trail, t)
@@ -155,25 +160,11 @@ function Arena.create(): Router.Screen
 	local views: { PlayerView } = {}
 	local ball = ballView(entities)
 
-	-- teias WEB desenhadas com quadros (anel externo, anel interno e 4 fios cruzados)
+	-- teias WEB: raios + anéis, como uma teia de aranha
 	local webLayer = Kit.box({ Name = "Webs", Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = canvas })
-	type WebView = { root: Frame, strokes: { UIStroke }, lines: { Frame } }
-	local webViews: { WebView } = {}
-	local function webView(): WebView
-		local r = Kit.box({ AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(108, 108), Visible = false, ZIndex = 4, Parent = webLayer })
-		local strokes = {}
-		local outer = circle(r, 108, "#e0f2fe", 0.08, 4)
-		table.insert(strokes, Kit.stroke(outer, "#e0f2fe", 2, 0.85) :: UIStroke)
-		local inner = circle(r, 54, "#ffffff", 0, 4)
-		table.insert(strokes, Kit.stroke(inner, "#c4b5fd", 1.5, 0.8) :: UIStroke)
-		local core = circle(r, 20, "#ffffff", 0, 4)
-		table.insert(strokes, Kit.stroke(core, "#e0f2fe", 1.5, 0.8) :: UIStroke)
-		local lines = {}
-		for i = 0, 3 do
-			local l = Kit.fill("#e0f2fe", 0.75, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(108, 1.6), Rotation = i * 45, ZIndex = 4, Parent = r })
-			table.insert(lines, l)
-		end
-		return { root = r, strokes = strokes, lines = lines }
+	local webViews: { Creatures.Web } = {}
+	local function webView(): Creatures.Web
+		return Creatures.web(webLayer, 54)
 	end
 
 	-- prévia da Curva Impossível / Visão de Campo: pontinhos ao longo do caminho
@@ -186,6 +177,43 @@ function Arena.create(): Router.Screen
 
 	local fxLayer = Kit.box({ Name = "Faiscas", Size = UDim2.fromScale(1, 1), ZIndex = 9, Parent = canvas })
 	Effects.attach(fxLayer)
+
+	-- bichos e objetos das habilidades (pantera, abelha, águia, pistola, serpente) e o quebra-cabeça da Visão
+	local creatureLayer = Kit.box({ Name = "Criaturas", Size = UDim2.fromScale(1, 1), ZIndex = 8, Parent = canvas })
+	local puzzle = Creatures.puzzle(canvas, 1000, 600, 5, 3)
+	local bee = Creatures.bee(creatureLayer)
+	Kit.new("UIScale", { Scale = 1.5, Parent = bee.root })
+	type Extras = { panther: Creatures.Model?, eagle: Creatures.Model?, pistol: Creatures.Pistol?, prevX: number?, prevY: number?, dirX: number, dirY: number }
+	local extras: { Extras } = {}
+	type Anim = { kind: string, model: any, t0: number, dur: number }
+	local anims: { Anim } = {}
+	local function spawnAnim(kind: string, x: number, y: number, dx: number, dy: number)
+		local model: any = if kind == "snake" then Creatures.snake(creatureLayer) else Creatures.pistol(creatureLayer)
+		if kind == "pistol" then
+			Kit.new("UIScale", { Scale = 1.4, Parent = model.root })
+		end
+		model.root.Visible = true
+		model.root.Position = UDim2.fromOffset(x, y)
+		model.root.Rotation = math.deg(math.atan2(dy, dx))
+		model.step(0)
+		table.insert(anims, { kind = kind, model = model, t0 = os.clock(), dur = if kind == "snake" then 0.8 else 0.6 })
+	end
+	local function clearExtras()
+		for _, a in anims do
+			a.model.root:Destroy()
+		end
+		table.clear(anims)
+		for _, ex in extras do
+			for _, m in { ex.panther, ex.eagle, ex.pistol } do
+				if m then
+					(m :: any).root:Destroy()
+				end
+			end
+		end
+		table.clear(extras)
+		puzzle.Visible = false
+		bee.root.Visible = false
+	end
 
 	local snaps: { Snap } = {}
 	local clockOffset: number? = nil -- relógio local - tempo do servidor (em ticks)
@@ -231,8 +259,21 @@ function Arena.create(): Router.Screen
 	end
 	Remotes.unreliable("SimState").OnClientEvent:Connect(onState)
 	Remotes.event("SimEvent").OnClientEvent:Connect(function(list: any)
-		if running then
-			Effects.handle(list)
+		if not running then
+			return
+		end
+		Effects.handle(list)
+		if typeof(list) ~= "table" then
+			return
+		end
+		for _, e in list do
+			if typeof(e) == "table" and typeof(e.x) == "number" and typeof(e.dx) == "number" then
+				if e.k == "pistol" then
+					spawnAnim("pistol", e.x + e.dx * 30, e.y + e.dy * 30, e.dx, e.dy)
+				elseif e.k == "snake" then
+					spawnAnim("snake", e.x - e.dx * 8, e.y - e.dy * 8, e.dx, e.dy)
+				end
+			end
 		end
 	end)
 	Remotes.event("SimNotice").OnClientEvent:Connect(function(msg: any)
@@ -267,18 +308,20 @@ function Arena.create(): Router.Screen
 
 		-- bola (altura do chapéu, rastro colorido pelo estado do chute)
 		local bx, by = lerp(2), lerp(3)
-		local elevation = lerp(6)
+		local elevation = lerp(6) * ELEVATION_VISUAL
 		local bmode = B[7] or 0
 		ball.root.Position = UDim2.fromOffset(bx, by)
 		ball.body.Position = UDim2.new(0.5, 0, 0.5, -elevation)
 		local lift = ball.body:FindFirstChild("Lift") :: UIScale?
 		if lift then
-			lift.Scale = 1 + elevation / 70
+			lift.Scale = 1 + elevation / 90
 		end
 		ball.shadow.BackgroundTransparency = 1 - 0.35 * (1 - math.min(elevation, 40) / 60)
 		local ballColor = BALL_COLORS[bmode]
 		if bmode == 2 then
 			ballColor = if (os.clock() * 8) % 2 < 1 then "#38bdf8" else "#a855f7"
+		elseif bmode == 6 then
+			ballColor = if (os.clock() * 6) % 2 < 1 then "#ec4899" else "#f9a8d4"
 		end
 		ball.halo.Visible = ballColor ~= nil
 		if ballColor then
@@ -287,12 +330,13 @@ function Arena.create(): Router.Screen
 		local speed = math.sqrt(B[4] * B[4] + B[5] * B[5])
 		if speed > 4 or (bmode > 0 and speed > 1.5) then
 			table.insert(trailPts, Vector2.new(bx, by - elevation))
-			if #trailPts > 5 then
+			while #trailPts > (TRAIL_LEN[bmode] or 5) do
 				table.remove(trailPts, 1)
 			end
 		elseif #trailPts > 0 then
 			table.remove(trailPts, 1)
 		end
+		local trailSize = if bmode == 6 then 1.45 elseif bmode == 2 then 1.2 else 1
 		local trailColor = Color3.fromHex(ballColor or "#ffffff")
 		for i, f in ball.trail do
 			local pt = trailPts[i]
@@ -300,11 +344,45 @@ function Arena.create(): Router.Screen
 				local progress = i / #trailPts
 				f.Visible = true
 				f.Position = UDim2.fromOffset(pt.X, pt.Y)
-				f.Size = UDim2.fromOffset(Physics.C.ballRadius * 2 * (0.3 + 0.6 * progress), Physics.C.ballRadius * 2 * (0.3 + 0.6 * progress))
-				f.BackgroundColor3 = trailColor
+				local size = Physics.C.ballRadius * 2 * (0.3 + 0.6 * progress) * trailSize
+				f.Size = UDim2.fromOffset(size, size)
+				f.BackgroundColor3 = if bmode == 2 and i % 2 == 0 then Color3.fromHex("#a855f7") elseif bmode == 6 and i % 2 == 0 then Color3.fromHex("#f9a8d4") else trailColor
 				f.BackgroundTransparency = 1 - (if ballColor then 0.4 else 0.14) * progress
 			else
 				f.Visible = false
+			end
+		end
+
+		-- abelha: segura a bola por baixo durante o chapéu (e voa em volta dela no corte)
+		if bmode == 5 then
+			bee.root.Visible = true
+			local vx, vy = B[4], B[5]
+			local heading = if math.abs(vx) + math.abs(vy) > 0.3 then math.deg(math.atan2(vy, vx)) else 0
+			if elevation > 1 then
+				bee.root.Position = UDim2.fromOffset(bx, by - elevation + 15)
+			else
+				local a = os.clock() * 7
+				bee.root.Position = UDim2.fromOffset(bx + math.cos(a) * 22, by + math.sin(a) * 22)
+				heading = math.deg(a) + 90
+			end
+			bee.root.Rotation = heading
+			bee.step(os.clock())
+		else
+			bee.root.Visible = false
+		end
+
+		-- animações de evento (tiro da pistola, bote da serpente)
+		local now = os.clock()
+		for k = #anims, 1, -1 do
+			local an = anims[k]
+			local t = now - an.t0
+			if t > an.dur then
+				an.model.root:Destroy()
+				table.remove(anims, k)
+			elseif an.kind == "snake" then
+				an.model.step(math.clamp(t / 0.22, 0, 1))
+			else
+				an.model.step(t)
 			end
 		end
 
@@ -332,6 +410,68 @@ function Arena.create(): Router.Screen
 						Effects.spark(px, py, color, 1, 0.7)
 					end
 				end
+				-- direção do movimento (para a pantera, a pistola e a águia olharem para o lado certo)
+				local ex = extras[i]
+				if not ex then
+					ex = { dirX = 1, dirY = 0 }
+					extras[i] = ex
+				end
+				if ex.prevX then
+					local mx, my = px - (ex.prevX :: number), py - (ex.prevY :: number)
+					local m = math.sqrt(mx * mx + my * my)
+					if m > 0.25 then
+						ex.dirX += (mx / m - ex.dirX) * 0.35
+						ex.dirY += (my / m - ex.dirY) * 0.35
+					end
+				end
+				ex.prevX, ex.prevY = px, py
+				local dl = math.max(0.001, math.sqrt(ex.dirX * ex.dirX + ex.dirY * ex.dirY))
+				local fx, fy = ex.dirX / dl, ex.dirY / dl
+				local ang = math.deg(math.atan2(fy, fx))
+				-- Speedster: pantera rosa correndo ao lado
+				if mode == 1 then
+					if not ex.panther then
+						ex.panther = Creatures.panther(creatureLayer)
+					end
+					local pm = ex.panther :: Creatures.Model
+					pm.root.Visible = true
+					pm.root.Position = UDim2.fromOffset(px - fy * 40 + fx * 6, py + fx * 40 + fy * 6)
+					pm.root.Rotation = ang
+					pm.step(now)
+				elseif ex.panther then
+					ex.panther.root.Visible = false
+				end
+				-- Salto de Águia: águia de asas abertas circulando o jogador
+				if mode == 4 then
+					if not ex.eagle then
+						ex.eagle = Creatures.eagle(creatureLayer)
+					end
+					local em = ex.eagle :: Creatures.Model
+					local a = now * 3
+					em.root.Visible = true
+					em.root.Position = UDim2.fromOffset(px + math.cos(a) * 36, py + math.sin(a) * 36)
+					em.root.Rotation = math.deg(a) + 90
+					em.step(now)
+				elseif ex.eagle then
+					ex.eagle.root.Visible = false
+				end
+				-- Chute de Pistola armado: a pistola fica na mão, apontada para onde ele corre
+				if mode == 11 then
+					if not ex.pistol then
+						ex.pistol = Creatures.pistol(creatureLayer)
+					end
+					local gm = ex.pistol :: Creatures.Pistol
+					gm.root.Visible = true
+					gm.root.Position = UDim2.fromOffset(px + fx * 30 - fy * 10, py + fy * 30 + fx * 10)
+					gm.root.Rotation = ang
+					gm.step(-1)
+				elseif ex.pistol then
+					ex.pistol.root.Visible = false
+				end
+				-- Visão de Campo: só quem usa vê o campo em quebra-cabeça
+				if i == 1 then
+					puzzle.Visible = mode == 3
+				end
 			end
 		end
 
@@ -346,18 +486,16 @@ function Arena.create(): Router.Screen
 					webViews[i] = wv
 				end
 				local o = webStart + 1 + (i - 1) * 4
-				local radius, caught = B[o + 2], B[o + 3] == 1
+				local caught = B[o + 3] == 1
 				wv.root.Visible = true
 				wv.root.Position = UDim2.fromOffset(B[o], B[o + 1])
-				wv.root.Size = UDim2.fromOffset(radius * 2, radius * 2)
-				wv.root.Rotation = os.clock() * 25 % 360
-				local color = Color3.fromHex(if caught then "#c084fc" else "#e0f2fe")
-				for _, st in wv.strokes do
-					st.Color = color
-				end
+				wv.root.Rotation = (os.clock() * 8) % 360
+				local color = Color3.fromHex(if caught then "#d8b4fe" else "#f1f5f9")
 				for _, l in wv.lines do
-					l.Size = UDim2.fromOffset(radius * 2, 1.6)
 					l.BackgroundColor3 = color
+				end
+				for _, kn in wv.knots do
+					kn.BackgroundColor3 = color
 				end
 			elseif wv then
 				wv.root.Visible = false
@@ -501,6 +639,7 @@ function Arena.create(): Router.Screen
 			table.clear(snaps)
 			table.clear(trailPts)
 			Effects.clear()
+			clearExtras()
 			clockOffset = nil
 			running = true
 			root.Visible = true

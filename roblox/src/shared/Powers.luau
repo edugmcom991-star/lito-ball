@@ -523,6 +523,7 @@ local function startSnake(w: World, a: PPlayer): boolean
 	a.vx, a.vy = dirX * 9.5, dirY * 9.5
 	table.insert(w.snakes, { owner = a, target = carrier, phase = "lunge", timer = 0.16, phaseDuration = 0.16, dirX = dirX, dirY = dirY, disarmed = false })
 	spark(a.x, a.y, "#a855f7", 12, 1.2)
+	Physics.emit("snake", { x = a.x, y = a.y, dx = dirX, dy = dirY })
 	sound("snake")
 	return true
 end
